@@ -434,11 +434,18 @@ void SDLGUIWindowImp::DrawString(const char *string,GUIPoint &pos,GUITextPropert
 	}
 }
 
-void SDLGUIWindowImp::DrawRect(GUIRect &r) 
+void SDLGUIWindowImp::DrawRect(GUIRect &r)
 {
   SDL_Rect rect;
   transform(r, &rect);
   SDL_FillRect(surface_, &rect,currentColor_) ;
+  // Track the touched region so windowed partial updates composite
+  // pixel overlays (e.g. waveform display). Overflowing MAX_OVERLAYS
+  // makes Flush() fall back to a full screen update.
+  if ((!framebuffer_)&&(updateCount_<MAX_OVERLAYS)) {
+    SDL_Rect *area=updateRects_+updateCount_++ ;
+    *area=rect ;
+  }
 } ;
 
 void SDLGUIWindowImp::Clear(GUIColor &c,bool overlay) 

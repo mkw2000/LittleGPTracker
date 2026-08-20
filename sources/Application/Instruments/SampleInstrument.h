@@ -50,6 +50,10 @@ enum SampleInstrumentLoopMode {
 #define SIP_PRINTFX MAKE_FOURCC('P', 'R', 'F', 'X')
 #define SIP_IR_PAD MAKE_FOURCC('I', 'R', 'P', 'D')
 #define SIP_IR_WET MAKE_FOURCC('I', 'R', 'W', 'T')
+#define SIP_ECHO_SEND MAKE_FOURCC('E', 'S', 'N', 'D')
+#define SIP_ECHO_DELAY MAKE_FOURCC('E', 'D', 'L', 'Y')
+#define SIP_ECHO_FEEDBACK MAKE_FOURCC('E', 'F', 'B', '_')
+#define SIP_ECHO_PINGPONG MAKE_FOURCC('E', 'P', 'N', 'G')
 
 #define FB_BUFFER_LENGTH 3500 // (in samples)
 #define MAX_MANUAL_SLICE_MARKERS 15
@@ -93,8 +97,15 @@ public:
        int GetLoopEnd();
        int GetManualSliceMarkers(int *markers, int capacity) const;
        void SetManualSliceMarkers(const int *markers, int count);
-       int GetWaveformPeak(int start, int end, int maximumFrames=512) const;
+       int FindTransientSliceMarkers(int *markers, int capacity) const;
+       bool StartSlicePreview(int channel, int start, int end);
+       void GetWaveformExtents(int start, int end, int &minimum,
+                               int &maximum) const;
        int GetSampleChannelCount() const;
+       int GetEchoSend() const;
+       int GetEchoDelaySixteenths() const;
+       int GetEchoFeedback() const;
+       bool GetEchoPingPong() const;
        virtual const char *GetName();
        virtual const char *GetFileName();
  
@@ -140,9 +151,17 @@ private:
 	   Variable *slices_ ;
 	   Variable *sliceMarkers_ ;
 	   Variable *interpolation_ ;
+       bool previewPending_[SONG_CHANNEL_COUNT];
+       bool previewActive_[SONG_CHANNEL_COUNT];
+       int previewStart_[SONG_CHANNEL_COUNT];
+       int previewEnd_[SONG_CHANNEL_COUNT];
        Variable *printFx_;
        Variable *irPad_;
        Variable *irWet_;
+       Variable *echoSend_;
+       Variable *echoDelay_;
+       Variable *echoFeedback_;
+       Variable *echoPingPong_;
 
        static bool useDirtyDownsampling_;
        char *fxPresets[4];

@@ -15,6 +15,9 @@ class TrackFx {
     bool Process(fixed *buffer, int frameCount, bool hasInput,
                  int stepSampleCount);
     bool ProcessCommand(unsigned int command, unsigned short parameter);
+    void SetInstrumentEcho(unsigned char send,
+                           unsigned char delaySixteenths,
+                           unsigned char feedback, bool pingPong);
 
   private:
     TrackFx(const TrackFx &);
@@ -65,7 +68,8 @@ class TrackFx {
     unsigned char echoFeedback_;
     fixed echoSendGain_;
     fixed echoFeedbackGain_;
-    unsigned char echoSteps_;
+    unsigned short echoDelaySixteenths_;
+    bool echoPingPong_;
     int echoNonZeroSamples_;
 
     DelayLine modulation_;

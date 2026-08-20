@@ -76,7 +76,8 @@ void TrackFx::ReverbDelay::Close() {
 TrackFx::TrackFx()
     : sampleRate_(44100), initialized_(false), echoSend_(0),
       echoFeedback_(128), echoSendGain_(0), echoFeedbackGain_(0),
-      echoSteps_(2), echoNonZeroSamples_(0), modulationMode_(0),
+      echoDelaySixteenths_(32), echoPingPong_(false),
+      echoNonZeroSamples_(0), modulationMode_(0),
       modulationAmount_(0), modulationWetGain_(0), modulationPhase_(0),
       modulationPhaseIncrement_(0), modulationBaseQ16_(0),
       modulationDepthQ16_(0), modulationFeedback_(0),
@@ -150,7 +151,8 @@ void TrackFx::Reset() {
     echoSendGain_ = 0;
     echoFeedbackGain_ =
         fp_mul(ByteToGain(echoFeedback_), kEchoMaximumFeedback);
-    echoSteps_ = 2;
+    echoDelaySixteenths_ = 32;
+    echoPingPong_ = false;
     if (echoNonZeroSamples_ > 0 && echo_.buffer_)
         SYS_MEMSET(echo_.buffer_, 0,
                    echo_.frameCapacity_ * 2 * sizeof(short));
@@ -227,7 +229,9 @@ bool TrackFx::ProcessCommand(unsigned int command, unsigned short parameter) {
         echoSendGain_ = ByteToGain(value);
         return true;
     case I_CMD_ETIM:
-        echoSteps_ = (value == 0) ? 1 : value;
+        // Keep the command's legacy whole-step meaning while the instrument
+        // control below can address sixteenths of a step.
+        echoDelaySixteenths_ = (value == 0) ? 16 : value * 16;
         return true;
     case I_CMD_EFBK:
         echoFeedback_ = value;
@@ -247,6 +251,18 @@ bool TrackFx::ProcessCommand(unsigned int command, unsigned short parameter) {
     default:
         return false;
     }
+}
+
+void TrackFx::SetInstrumentEcho(unsigned char send,
+                                unsigned char delaySixteenths,
+                                unsigned char feedback, bool pingPong) {
+    echoSend_ = send;
+    echoSendGain_ = ByteToGain(send);
+    echoDelaySixteenths_ = delaySixteenths > 0 ? delaySixteenths : 1;
+    echoFeedback_ = feedback;
+    echoFeedbackGain_ =
+        fp_mul(ByteToGain(feedback), kEchoMaximumFeedback);
+    echoPingPong_ = pingPong;
 }
 
 void TrackFx::SetModulationMode(int mode, unsigned char amount) {
@@ -300,12 +316,14 @@ void TrackFx::ProcessEcho(fixed inputLeft, fixed inputRight, int delayFrames,
     left = delayedLeft;
     right = delayedRight;
 
+    fixed feedbackLeft = echoPingPong_ ? delayedRight : delayedLeft;
+    fixed feedbackRight = echoPingPong_ ? delayedLeft : delayedRight;
     fixed nextLeft = ClampSample(
         (long long)fp_mul(inputLeft, echoSendGain_) +
-        fp_mul(delayedLeft, echoFeedbackGain_));
+        fp_mul(feedbackLeft, echoFeedbackGain_));
     fixed nextRight = ClampSample(
         (long long)fp_mul(inputRight, echoSendGain_) +
-        fp_mul(delayedRight, echoFeedbackGain_));
+        fp_mul(feedbackRight, echoFeedbackGain_));
 
     short oldLeft = echo_.buffer_[writeIndex];
     short oldRight = echo_.buffer_[writeIndex + 1];
@@ -455,7 +473,9 @@ bool TrackFx::Process(fixed *buffer, int frameCount, bool hasInput,
 
     int echoDelayFrames = 1;
     if (echoActive) {
-        echoDelayFrames = stepSampleCount * (int)echoSteps_;
+        echoDelayFrames = (int)(((long long)stepSampleCount *
+                                 echoDelaySixteenths_ + 8) /
+                                16);
         if (echoDelayFrames < 1)
             echoDelayFrames = 1;
         if (echoDelayFrames > echo_.frameCapacity_)

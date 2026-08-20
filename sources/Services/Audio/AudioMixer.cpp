@@ -6,6 +6,12 @@
 #define MAX_POSITIVE_FIXED i2fp(32767)
 #define MAX_NEGATIVE_FIXED i2fp(-32768)
 
+static inline unsigned int FixedMagnitude(fixed value) {
+    unsigned int bits = (unsigned int)value;
+    // Unsigned subtraction is defined modulo 2^32, including INT_MIN.
+    return value < 0 ? 0U - bits : bits;
+}
+
 AudioMixer::AudioMixer(const char *name):
 	T_SimpleList<AudioModule>(false),
 	iterator_(*this),
@@ -126,13 +132,13 @@ bool AudioMixer::Render(fixed *buffer,int samplecount) {
 
          // Capture both peak stages while applying the bus volume. Keeping
          // this in one pass matters on the PSP audio worker.
-         fixed preVolumePeakL = i2fp(0), preVolumePeakR = i2fp(0);
-         fixed peakL = i2fp(0), peakR = i2fp(0);
+         unsigned int preVolumePeakL = 0, preVolumePeakR = 0;
+         unsigned int peakL = 0, peakR = 0;
          for (int i = 0; i < samplecount * 2; i += 2) {
              fixed left = c[i];
              fixed right = c[i + 1];
-             fixed preLeft = left < 0 ? -left : left;
-             fixed preRight = right < 0 ? -right : right;
+             unsigned int preLeft = FixedMagnitude(left);
+             unsigned int preRight = FixedMagnitude(right);
              if (preLeft > preVolumePeakL) preVolumePeakL = preLeft;
              if (preRight > preVolumePeakR) preVolumePeakR = preRight;
 
@@ -143,21 +149,23 @@ bool AudioMixer::Render(fixed *buffer,int samplecount) {
                  c[i + 1] = right;
              }
 
-             fixed postLeft = left < 0 ? -left : left;
-             fixed postRight = right < 0 ? -right : right;
+             unsigned int postLeft = FixedMagnitude(left);
+             unsigned int postRight = FixedMagnitude(right);
              if (postLeft > peakL) peakL = postLeft;
              if (postRight > peakR) peakR = postRight;
          }
          // Pack and store pre-volume peaks
-         unsigned int prePackedL = (unsigned int)fp2i(preVolumePeakL);
-         unsigned int prePackedR = (unsigned int)fp2i(preVolumePeakR);
+         unsigned int prePackedL =
+             (unsigned int)(preVolumePeakL >> FIXED_SHIFT);
+         unsigned int prePackedR =
+             (unsigned int)(preVolumePeakR >> FIXED_SHIFT);
          if (prePackedL > 0xFFFF) prePackedL = 0xFFFF;
          if (prePackedR > 0xFFFF) prePackedR = 0xFFFF;
          preMasterVolumePeakLevel_ = (prePackedL << 16) | prePackedR;
 
          // left 16 bits | right 16 bits, clamped to 16-bit range
-         unsigned int packedL = (unsigned int)fp2i(peakL);
-         unsigned int packedR = (unsigned int)fp2i(peakR);
+         unsigned int packedL = (unsigned int)(peakL >> FIXED_SHIFT);
+         unsigned int packedR = (unsigned int)(peakR >> FIXED_SHIFT);
          if (packedL > 0xFFFF) packedL = 0xFFFF;
          if (packedR > 0xFFFF) packedR = 0xFFFF;
          peakMixerLevel_ = (packedL << 16) | packedR;

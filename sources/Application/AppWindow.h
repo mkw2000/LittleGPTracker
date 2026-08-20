@@ -34,6 +34,9 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     virtual void Clear(bool all = false);
     virtual void ClearRect(GUIRect &rect);
     virtual void SetColor(ColorDefinition cd);
+    // Returns the theme color associated to a color definition, for
+    // code drawing pixel primitives directly through the window imp.
+    static const GUIColor &GetColor(ColorDefinition cd);
     void SetDirty();
     virtual void ForceFullRedraw();
 

@@ -1194,6 +1194,22 @@ unsigned int PlayerEvent::GetTickCount() { return tickCount_; }
 void Player::StartStreaming(const Path &path) { mixer_->StartStreaming(path); }
 void Player::StopStreaming() { mixer_->StopStreaming(); }
 
+bool Player::PreviewSlice(SampleInstrument *instrument, int start, int end) {
+    if (isRunning_ || !instrument || !viewData_) return false;
+    int channel = viewData_->songX_;
+    mixer_->Lock();
+    bool started = mixer_->StartSlicePreview(channel, instrument, start, end);
+    mixer_->Unlock();
+    return started;
+}
+
+void Player::StopSlicePreview() {
+    if (isRunning_ || !viewData_) return;
+    mixer_->Lock();
+    mixer_->StopInstrument(viewData_->songX_);
+    mixer_->Unlock();
+}
+
 std::string Player::GetAudioAPI() {
     AudioOut *out = mixer_->GetAudioOut();
     return (out)?out->GetAudioAPI():"";

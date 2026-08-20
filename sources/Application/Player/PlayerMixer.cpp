@@ -1,4 +1,5 @@
 #include "PlayerMixer.h"
+#include "Application/Instruments/SampleInstrument.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Model/Mixer.h"
 #include "Application/Utils/char.h"
@@ -135,6 +136,17 @@ void PlayerMixer::StartInstrument(int channel,I_Instrument *instrument,unsigned 
 	notes_[channel]=note ;
 
 } ;
+
+bool PlayerMixer::StartSlicePreview(int channel, SampleInstrument *instrument,
+                                    int start, int end) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return false;
+    bool started = channel_[channel]->StartSlicePreview(instrument, start, end);
+    if (started) {
+        lastInstrument_[channel] = instrument;
+        notes_[channel] = 0xFF;
+    }
+    return started;
+}
 
 void PlayerMixer::StopInstrument(int channel) {
     channel_[channel]->StopInstrument() ;

@@ -150,21 +150,41 @@ void InstrumentView::fillSampleParameters() {
     v=instrument->FindVariable(SIP_VOLUME) ;
 	f1=new UIIntVarField(position,*v,"volume: %d [%2.2X]",0,255,1,10) ;
 	T_SimpleList<UIField>::Insert(f1) ;
+	position._x+=16 ;
+	v=instrument->FindVariable(SIP_ECHO_SEND) ;
+	f1=new UIIntVarField(position,*v,"echo:%2.2X",0,0xFF,1,0x10) ;
+	T_SimpleList<UIField>::Insert(f1) ;
+	position._x-=16 ;
 
     position._y+=1 ;
 	v=instrument->FindVariable(SIP_PAN) ;
 	f1=new UIIntVarField(position,*v,"pan: %2.2X",0,0xFE,1,0x10) ;
 	T_SimpleList<UIField>::Insert(f1) ;
+	position._x+=16 ;
+	v=instrument->FindVariable(SIP_ECHO_DELAY) ;
+	f1=new UIIntVarField(position,*v,"delay:%2.2X",1,0xFF,1,0x10) ;
+	T_SimpleList<UIField>::Insert(f1) ;
+	position._x-=16 ;
 
 	position._y+=1 ;
 	v=instrument->FindVariable(SIP_ROOTNOTE) ;
 	f1=new UINoteVarField(position,*v,"root note: %s",0,0x7F,1,0x0C) ;
 	T_SimpleList<UIField>::Insert(f1) ;
+	position._x+=16 ;
+	v=instrument->FindVariable(SIP_ECHO_FEEDBACK) ;
+	f1=new UIIntVarField(position,*v,"feed:%2.2X",0,0xFF,1,0x10) ;
+	T_SimpleList<UIField>::Insert(f1) ;
+	position._x-=16 ;
 
 	position._y+=1 ;
 	v=instrument->FindVariable(SIP_FINETUNE) ;
 	f1=new UIIntVarField(position,*v,"detune: %2.2X",0,255,1,0x10) ;
 	T_SimpleList<UIField>::Insert(f1) ;
+	position._x+=16 ;
+	v=instrument->FindVariable(SIP_ECHO_PINGPONG) ;
+	f1=new UIIntVarField(position,*v,"pong:%s",0,1,1,1) ;
+	T_SimpleList<UIField>::Insert(f1) ;
+	position._x-=16 ;
 
     position._y += 2;
     v=instrument->FindVariable(SIP_CRUSH);

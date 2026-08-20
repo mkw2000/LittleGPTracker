@@ -1,5 +1,11 @@
 -include $(PWD)/rules_base
 
+# rules_base's legacy dependency post-processing emits one empty target per
+# header. Modern GNU Make parses those entries as malformed pattern rules, so
+# keep the compiler-generated .d files in their native form on PSP.
+define adjustdepends
+endef
+
 DEFINES := \
 	-DPLATFORM_$(PLATFORM) \
 	-DCPP_MEMORY \

@@ -7,6 +7,8 @@
 #include "Application/Mixer/MixBus.h"
 #include "Application/FX/TrackFx.h"
 
+class SampleInstrument;
+
 class PlayerChannel: public AudioModule {
 public:
 	PlayerChannel(int index) ;
@@ -17,6 +19,7 @@ public:
 	void ResetEffects() ;
 	bool ProcessFXCommand(FourCC command, unsigned short parameter) ;
 	void StartInstrument(I_Instrument *instr,unsigned char note,bool cleanStart) ;
+	bool StartSlicePreview(SampleInstrument *instrument, int start, int end) ;
 	void StopInstrument() ;
 	I_Instrument *GetInstrument() ;
 	void SetMute(bool muted) ;

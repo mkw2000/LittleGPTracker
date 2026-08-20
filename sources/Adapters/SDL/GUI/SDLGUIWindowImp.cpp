@@ -544,6 +544,13 @@ void SDLGUIWindowImp::DrawRect(GUIRect &r)
   SDL_Rect rect;
   transform(r, &rect);
   SDL_FillRect(screen_, &rect,currentColor_) ;
+  // Track the touched region so partial updates composite pixel
+  // overlays (e.g. waveform display). Overflowing MAX_OVERLAYS makes
+  // Flush() fall back to a full screen update.
+  if ((!framebuffer_)&&(updateCount_<MAX_OVERLAYS)) {
+    SDL_Rect *area=updateRects_+updateCount_++ ;
+    *area=rect ;
+  }
 } ;
 
 void SDLGUIWindowImp::Clear(GUIColor &c,bool overlay) 

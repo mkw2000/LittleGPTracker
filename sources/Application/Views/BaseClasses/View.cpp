@@ -213,14 +213,25 @@ void View::ProcessButton(unsigned short mask, bool pressed) {
 	isDirty_=false ;
 	if (modalView_) {
 		modalView_->ProcessButton(mask,pressed);
-		modalView_->isDirty_;
+		// A modal owns its own dirty flag. Schedule a window redraw without
+		// dirtying the parent view, otherwise every modal input needlessly
+		// repaints the complete screen behind it.
+		if (modalView_->isDirty_) {
+			((AppWindow &)w_).SetDirty() ;
+		}
 		if (modalView_->IsFinished()) {
+			// modals painting pixel overlays leave pixels the char
+			// screen cache doesn't know about: force a full repaint
+			bool hadOverlay=modalView_->HasOverlay() ;
 			// process callback sending the modal dialog
 			if (modalViewCallback_) {
 				modalViewCallback_(*this,*modalView_) ;
 			}
 			SAFE_DELETE(modalView_) ;
 			isDirty_=true ;
+			if (hadOverlay) {
+				((AppWindow &)w_).ForceFullRedraw() ;
+			}
 		}
 	} else {
 		ProcessButtonMask(mask,pressed);
@@ -244,6 +255,28 @@ void View::ClearRect(int x,int y,int w,int h) {
 void View::DrawString(int x,int y,const char *txt,GUITextProperties &props) {
 	GUIPoint pos(x,y) ;
 	w_.DrawString(txt,pos,props) ;
+} ;
+
+void View::SetDrawColor(ColorDefinition cd) {
+	GUIColor color=AppWindow::GetColor(cd) ;
+	w_.SetColor(color) ;
+} ;
+
+void View::FillRectPixels(int x,int y,int w,int h) {
+	GUIRect rect(x,y,x+w,y+h) ;
+	w_.DrawRect(rect) ;
+} ;
+
+void View::DrawOverlay() {
+	if (modalView_) {
+		modalView_->DrawOverlay() ;
+	}
+} ;
+
+void View::InvalidateOverlay() {
+	if (modalView_) {
+		modalView_->InvalidateOverlay() ;
+	}
 } ;
 
 /*

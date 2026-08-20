@@ -308,6 +308,11 @@ void AppWindow::Flush() {
         pos._x = 0;
     }
     long flushEnd = System::GetInstance()->GetClock();
+    // Let the current view (or its modal) paint pixel primitives on top
+    // of the character screen before the surface gets composited.
+    if (_currentView) {
+        _currentView->DrawOverlay();
+    }
     GUIWindow::Flush();
     Unlock();
     memcpy(_preScreen, _charScreen, 1200);
@@ -473,6 +478,7 @@ void AppWindow::ForceFullRedraw() {
     memset(_preScreen, 0xFF, sizeof(_preScreen));
     memset(_preScreenProp, 0xFF, sizeof(_preScreenProp));
     if (_currentView) {
+        _currentView->InvalidateOverlay();
         _currentView->SetDirty(true);
         _currentView->Redraw();
     }
@@ -689,6 +695,40 @@ void AppWindow::Print(char *line) {
 };
 
 void AppWindow::SetColor(ColorDefinition cd) { colorIndex_ = cd; };
+
+const GUIColor &AppWindow::GetColor(ColorDefinition cd) {
+    switch (cd) {
+    case CD_BACKGROUND:
+        return backgroundColor_;
+    case CD_BORDER:
+        return borderColor_;
+    case CD_HILITE1:
+        return highlightColor_;
+    case CD_HILITE2:
+        return highlight2Color_;
+    case CD_CONSOLE:
+        return consoleColor_;
+    case CD_CURSOR:
+        return cursorColor_;
+    case CD_PLAY:
+        return playColor_;
+    case CD_MUTE:
+        return muteColor_;
+    case CD_SONGVIEWFE:
+        return songviewfeColor_;
+    case CD_SONGVIEW00:
+        return songview00Color_;
+    case CD_ROW:
+        return rownumberColor_;
+    case CD_ROW2:
+        return rownumber2Color_;
+    case CD_MAJORBEAT:
+        return majorbeatColor_;
+    case CD_NORMAL:
+    default:
+        return normalColor_;
+    }
+};
 
 Path AppWindow::GetLastProjectPath() {
     Path lastProjectFile(LAST_PROJECT_NAME);

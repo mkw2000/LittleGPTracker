@@ -28,6 +28,8 @@ enum QueueingMode {
 	 QM_TICKSTART
 } ;
 
+class SampleInstrument;
+
 class PlayerEvent: public ViewEvent {
 public:
 	PlayerEvent(PlayerEventType type,unsigned int tickCount=0) ;
@@ -76,6 +78,8 @@ public:
 
 	void StartStreaming(const Path &path) ;
 	void StopStreaming() ;
+	bool PreviewSlice(SampleInstrument *instrument, int start, int end) ;
+	void StopSlicePreview() ;
 
 	// Channel data
 

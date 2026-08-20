@@ -13,6 +13,8 @@
 
 #define STREAM_MIX_BUS 8
 
+class SampleInstrument;
+
 class PlayerMixer: public T_Singleton<PlayerMixer>,public Observable,public I_Observer {
 public:
 	PlayerMixer() ;
@@ -27,6 +29,8 @@ public:
 	void OnPlayerStop() ;
 
 	void StartInstrument(int channel,I_Instrument *instrument,unsigned char note,bool newInstrument) ;
+	bool StartSlicePreview(int channel, SampleInstrument *instrument,
+	                       int start, int end) ;
 	void StopInstrument(int channel) ;
 	bool ProcessFXCommand(int channel, FourCC command,
 	                      unsigned short parameter) ;

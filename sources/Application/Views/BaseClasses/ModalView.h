@@ -12,6 +12,11 @@ class ModalView : public View {
     bool IsFinished();
     int GetReturnCode();
 
+    // True when the modal paints pixel overlays outside the char screen
+    // cache; used to force a full repaint when the modal closes.
+
+    virtual bool HasOverlay() { return false; }
+
   protected:
     void SetWindow(int width, int height);
     virtual void ClearRect(int x, int y, int w, int h);
@@ -19,10 +24,11 @@ class ModalView : public View {
                             GUITextProperties &props);
     void EndModal(int returnCode);
 
+    int left_;
+    int top_;
+
   private:
     bool finished_;
     int returnCode_;
-    int left_;
-    int top_;
 };
 #endif

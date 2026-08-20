@@ -121,6 +121,18 @@ class View : public Observable {
     virtual void DrawString(int x, int y, const char *txt,
                             GUITextProperties &props);
 
+    // Pixel based draw routines (logical 320x240 screen pixels, bypass
+    // the char screen cache; painted on top of it during Flush).
+
+    void SetDrawColor(ColorDefinition cd);
+    void FillRectPixels(int x, int y, int w, int h);
+
+    // Called once per screen flush so views/modals can draw pixel
+    // overlays. Base class forwards to the active modal if any.
+
+    virtual void DrawOverlay();
+    virtual void InvalidateOverlay();
+
     void DoModal(ModalView *view, ModalViewCallback cb = 0);
 
     void EnableNotification();

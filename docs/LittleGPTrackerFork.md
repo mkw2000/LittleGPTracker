@@ -19,12 +19,15 @@ The existing baseline commit is kept intact. Follow-up work is grouped by behavi
 
 - Adds allocation-free per-track processing after instrument playback and before each channel mix bus.
 - Adds tempo-synced stereo Echo (`ECHO`, `ETIM`, `EFBK`), chorus (`CHOR`), flanger (`FLNG`), and a compact room reverb (`RVRB`).
+- Adds persistent per-instrument Echo send, feedback, fine delay time (in sixteenths of a phrase step), and ping-pong controls. Phrase/table commands can still override those defaults on a track.
 - Routes the commands from both phrases and tables without changing the project file format.
 - Keeps all effects disabled until commanded, preserving the sound of existing projects.
 
 ### Handheld sampling and sequencing
 
 - Adds a compact waveform editor for up to 16 persistent manual slices while retaining the existing equal-slice behavior for old projects.
+- Adds `SELECT` slice audition, `R+UP` transient auto-slicing, cursor-centered `L+UP`/`L+DOWN` waveform zoom, and incremental cursor redraws to reduce PSP scrubbing flicker.
+- Adds `R+A` to extract the selected slice into the next free instrument and `R+SELECT` to extract every slice. Extracted instruments share the source WAV, preserve the source instrument's sound settings, and get independent one-shot start/end bounds without changing the source instrument.
 - Adds explicit `Resample mix` capture in Instrument View. It records the stereo master, including realtime effects, into a numbered project WAV and assigns it to the selected instrument when playback stops.
 - Adds phrase-note probability with `PROB --bb`; `00` never triggers, `FF` always triggers, and a failed note leaves the currently playing voice alone.
 
@@ -61,6 +64,12 @@ The existing baseline commit is kept intact. Follow-up work is grouped by behavi
 - Disables per-button event logging in release PSP builds, including when an older external config enables it.
 
 ## Validation
+
+Slice audition/extraction, transient detection, waveform zoom/incremental redraw, and instrument Echo controls checked on 2026-08-20:
+
+- `git diff --check` passed.
+- `make PLATFORM=MACOS -j4` produced and signed the arm64 app bundle.
+- `make PLATFORM=PSP -B -j4` completed with the installed PSPDEV toolchain and produced a new `projects/buildPSP/EBOOT.PBP`; preview controls, transient sensitivity, redraw smoothness, and Echo load still require a real-PSP pass.
 
 Realtime FX checks run on macOS on 2026-08-19:
 

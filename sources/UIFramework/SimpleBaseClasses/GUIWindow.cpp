@@ -29,6 +29,10 @@ void GUIWindow::ClearRect(GUIRect &r) {
 	_imp->ClearRect(r) ;
 }
 
+void GUIWindow::DrawRect(GUIRect &r) {
+	_imp->DrawRect(r) ;
+}
+
 void GUIWindow::DrawString(const char *string,GUIPoint &pos,GUITextProperties &props,bool overlay)
 {
 	_imp->DrawString(string,pos,props,overlay) ;

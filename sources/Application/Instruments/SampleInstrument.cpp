@@ -37,6 +37,12 @@ SampleInstrument::SampleInstrument() {
      source_=0 ;
      dirty_=false ;
      running_=false ;
+     for (int channel = 0; channel < SONG_CHANNEL_COUNT; ++channel) {
+         previewPending_[channel] = false;
+         previewActive_[channel] = false;
+         previewStart_[channel] = 0;
+         previewEnd_[channel] = 0;
+     }
      fxPresets[0] = "room";
      fxPresets[1] = "hall";
      fxPresets[2] = "spring";
@@ -132,6 +138,20 @@ SampleInstrument::SampleInstrument() {
      irWet_ = new Variable("effect amount", SIP_IR_WET, 45);
      Insert(irWet_);
 
+     echoSend_ = new Variable("echo send", SIP_ECHO_SEND, 0);
+     Insert(echoSend_);
+
+     // Delay is stored in sixteenths of a phrase step. 0x20 preserves the
+     // legacy two-step default while allowing much finer timing.
+     echoDelay_ = new Variable("echo delay", SIP_ECHO_DELAY, 0x20);
+     Insert(echoDelay_);
+
+     echoFeedback_ = new Variable("echo feedback", SIP_ECHO_FEEDBACK, 0x80);
+     Insert(echoFeedback_);
+
+     echoPingPong_ = new Variable("echo ping pong", SIP_ECHO_PINGPONG, false);
+     Insert(echoPingPong_);
+
      // Initalize instrument's voices update list
 
      for (int i = 0; i < SONG_CHANNEL_COUNT; i++) {
@@ -173,6 +193,12 @@ void SampleInstrument::OnStart() {
 
 bool SampleInstrument::Start(int channel,unsigned char midinote,bool cleanstart)
 {
+	if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return false;
+	bool previewSlice = previewPending_[channel];
+	int previewStart = previewStart_[channel];
+	int previewEnd = previewEnd_[channel];
+	previewPending_[channel] = false;
+	previewActive_[channel] = false;
 	// Look if we're dirty & need to update this instrument's data
 
   if (dirty_) 
@@ -226,7 +252,9 @@ bool SampleInstrument::Start(int channel,unsigned char midinote,bool cleanstart)
 			 loopMode_->SetInt(SILM_ONESHOT) ;
 		 } ;
 	 } 
-     SampleInstrumentLoopMode loopmode=(SampleInstrumentLoopMode)loopMode_->GetInt() ;
+     SampleInstrumentLoopMode loopmode = previewSlice
+         ? SILM_ONESHOT
+         : (SampleInstrumentLoopMode)loopMode_->GetInt() ;
 
 /*	 if (loopmode==SILM_OSCFINE) {
 		if (rp->rendLoopEnd_>source_->GetSize()-1) { // check for older instrument that were not correctly handled
@@ -242,8 +270,16 @@ bool SampleInstrument::Start(int channel,unsigned char midinote,bool cleanstart)
      int sliceCount = manualMarkerCount > 0
                           ? manualMarkerCount + 1
                           : slices_->GetInt();
-     int isSliced = sliceCount > 1;
-     if (isSliced) {
+     int isSliced = previewSlice || sliceCount > 1;
+     if (previewSlice) {
+		 int sourceSize = source_->GetSize(rp->midiNote_);
+		 if (previewStart < 0) previewStart = 0;
+		 if (previewEnd > sourceSize) previewEnd = sourceSize;
+		 if (previewEnd <= previewStart) return false;
+		 rp->rendLoopStart_ = previewStart;
+		 rp->rendLoopEnd_ = previewEnd;
+		 previewActive_[channel] = true;
+     } else if (isSliced) {
 		 if (rp->midiNote_ > sliceCount - 1) return false; // No sound outside of slice range
 		 if (manualMarkerCount > 0) {
 			 int sliceIndex = rp->midiNote_;
@@ -398,10 +434,7 @@ bool SampleInstrument::Start(int channel,unsigned char midinote,bool cleanstart)
 }
 
 void SampleInstrument::Stop(int channel) {
-
-	// Get Rendering params for current voice & fill init data
-
-	 renderParams *rp=renderParams_+channel ;
+	 previewActive_[channel] = false;
 	 running_=false ;
 }
 
@@ -570,7 +603,9 @@ bool SampleInstrument::Render(int channel,fixed *buffer,int size,bool updateTick
 
 		 // Loop mode
 
-		 SampleInstrumentLoopMode loopMode=(SampleInstrumentLoopMode)loopMode_->GetInt() ;
+		 SampleInstrumentLoopMode loopMode = previewActive_[channel]
+		     ? SILM_ONESHOT
+		     : (SampleInstrumentLoopMode)loopMode_->GetInt() ;
 
 		 // Interpolation
 
@@ -1057,6 +1092,23 @@ int SampleInstrument::GetSampleSize(int channel) {
 
 int SampleInstrument::GetLoopEnd() { return loopEnd_->GetInt(); }
 
+bool SampleInstrument::StartSlicePreview(int channel, int start, int end) {
+    if (!source_ || source_->IsMulti() || channel < 0 ||
+        channel >= SONG_CHANNEL_COUNT || end <= start) {
+        return false;
+    }
+    previewPending_[channel] = true;
+    previewStart_[channel] = start;
+    previewEnd_[channel] = end;
+    // Preview slices at their recorded pitch. Start() treats the pending
+    // preview as a slice and therefore removes MIDI pitch transposition.
+    if (!Start(channel, 60, true)) {
+        previewPending_[channel] = false;
+        return false;
+    }
+    return true;
+}
+
 int SampleInstrument::GetManualSliceMarkers(int *markers, int capacity) const {
     if (!markers || capacity <= 0 || !sliceMarkers_) return 0;
     const char *encoded = sliceMarkers_->GetString();
@@ -1104,36 +1156,120 @@ void SampleInstrument::SetManualSliceMarkers(const int *markers, int count) {
     slices_->SetInt(accepted + 1, false);
 }
 
-int SampleInstrument::GetWaveformPeak(int start, int end,
-                                      int maximumFrames) const {
-    if (!source_ || source_->IsMulti()) return 0;
+int SampleInstrument::FindTransientSliceMarkers(int *markers,
+                                                int capacity) const {
+    if (!markers || capacity <= 0 || !source_ || source_->IsMulti()) return 0;
+
+    const short *samples = (const short *)source_->GetSampleBuffer(-1);
+    int channels = source_->GetChannelCount(-1);
+    int sourceSize = source_->GetSize(-1);
+    int sampleEnd = loopEnd_ ? loopEnd_->GetInt() : 0;
+    if (sampleEnd <= 1 || sampleEnd > sourceSize) sampleEnd = sourceSize;
+    if (!samples || channels < 1 || sampleEnd <= 1) return 0;
+
+    int sampleRate = source_->GetSampleRate(-1);
+    if (sampleRate <= 0) sampleRate = 44100;
+    int window = sampleRate / 200; // roughly five milliseconds
+    if (window < 32) window = 32;
+    if (window > 512) window = 512;
+    int minimumSpacing = sampleRate / 20; // fifty milliseconds
+    if (minimumSpacing < window * 2) minimumSpacing = window * 2;
+
+    long slowEnvelope = 0;
+    long previousFast = 0;
+    bool armed = true;
+    int previousMarker = 0;
+    int count = 0;
+
+    for (int start = 0; start < sampleEnd && count < capacity;
+         start += window) {
+        int end = start + window;
+        if (end > sampleEnd) end = sampleEnd;
+        long long sum = 0;
+        int measured = 0;
+        // Sampling every other frame keeps long-file analysis responsive on
+        // PSP while retaining sub-10ms onset resolution.
+        for (int frame = start; frame < end; frame += 2) {
+            int peak = 0;
+            for (int channel = 0; channel < channels; ++channel) {
+                int value = samples[frame * channels + channel];
+                if (value < 0) value = -value;
+                if (value > peak) peak = value;
+            }
+            sum += peak;
+            ++measured;
+        }
+        long energy = measured > 0 ? (long)(sum / measured) : 0;
+        long fastEnvelope = (previousFast * 3 + energy) / 4;
+        if (slowEnvelope == 0) slowEnvelope = energy;
+
+        long threshold = slowEnvelope * 2 + 128;
+        bool rising = fastEnvelope > previousFast + (previousFast / 8);
+        if (armed && start >= minimumSpacing &&
+            start - previousMarker >= minimumSpacing && energy > 192 &&
+            fastEnvelope > threshold && rising) {
+            markers[count++] = start;
+            previousMarker = start;
+            armed = false;
+        }
+        if (!armed && fastEnvelope < slowEnvelope + (slowEnvelope / 2))
+            armed = true;
+
+        slowEnvelope = (slowEnvelope * 31 + energy) / 32;
+        previousFast = fastEnvelope;
+    }
+    return count;
+}
+
+void SampleInstrument::GetWaveformExtents(int start, int end, int &minimum,
+                                          int &maximum) const {
+    minimum = 0;
+    maximum = 0;
+    if (!source_ || source_->IsMulti()) return;
     int size = source_->GetSize(-1);
     int channels = source_->GetChannelCount(-1);
     const short *samples = (const short *)source_->GetSampleBuffer(-1);
-    if (!samples || channels < 1 || start < 0 || start >= size) return 0;
+    if (!samples || channels < 1 || start < 0 || start >= size) return;
     if (end > size) end = size;
     if (end <= start) end = start + 1;
 
+    // Bound the per-call work on big samples: each column of the
+    // waveform display only gets an approximate min/max, but stays
+    // cheap enough to compute on handhelds.
+
     int stride = 1;
     int span = end - start;
-    if (maximumFrames > 0 && span > maximumFrames)
-        stride = (span + maximumFrames - 1) / maximumFrames;
+    if (span > 1024) stride = span / 1024;
 
-    int peak = 0;
+    minimum = 32767;
+    maximum = -32768;
     for (int frame = start; frame < end; frame += stride) {
         for (int channel = 0; channel < channels; ++channel) {
             int value = samples[frame * channels + channel];
-            if (value < 0) value = -value;
-            if (value > peak) peak = value;
+            if (value < minimum) minimum = value;
+            if (value > maximum) maximum = value;
         }
     }
-    return peak;
 }
 
 int SampleInstrument::GetSampleChannelCount() const {
     return (source_ && !source_->IsMulti())
                ? source_->GetChannelCount(-1)
                : 0;
+}
+
+int SampleInstrument::GetEchoSend() const { return echoSend_->GetInt(); }
+
+int SampleInstrument::GetEchoDelaySixteenths() const {
+    return echoDelay_->GetInt();
+}
+
+int SampleInstrument::GetEchoFeedback() const {
+    return echoFeedback_->GetInt();
+}
+
+bool SampleInstrument::GetEchoPingPong() const {
+    return echoPingPong_->GetBool();
 }
 
 bool SampleInstrument::IsInitialized() {

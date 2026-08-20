@@ -2,6 +2,7 @@
 #include "PlayerChannel.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Model/Mixer.h"
+#include "Application/Instruments/SampleInstrument.h"
 #include "Application/Player/SyncMaster.h"
 #include "Application/Utils/fixed.h"
 #include <math.h>
@@ -43,8 +44,21 @@ bool PlayerChannel::ProcessFXCommand(FourCC command,
 }
 
 void PlayerChannel::StartInstrument(I_Instrument *instr,unsigned char note,bool trigger) {
+   bool configureEffects = trigger || instr_ != instr;
    if (instr_) {
       StopInstrument() ;
+   }
+   if (configureEffects) {
+      if (instr->GetType() == IT_SAMPLE) {
+         SampleInstrument *sample = static_cast<SampleInstrument *>(instr);
+         trackFx_.SetInstrumentEcho(
+             (unsigned char)sample->GetEchoSend(),
+             (unsigned char)sample->GetEchoDelaySixteenths(),
+             (unsigned char)sample->GetEchoFeedback(),
+             sample->GetEchoPingPong());
+      } else {
+         trackFx_.SetInstrumentEcho(0, 0x20, 0x80, false);
+      }
    }
    if (instr->Start(index_,note,trigger)) { // note could be refused coz it's out of the keymap
 	   instr_=instr ;
@@ -52,6 +66,16 @@ void PlayerChannel::StartInstrument(I_Instrument *instr,unsigned char note,bool 
 	   instr_=0 ;
    };
 } ;
+
+bool PlayerChannel::StartSlicePreview(SampleInstrument *instrument,
+                                      int start, int end) {
+    if (!instrument) return false;
+    StopInstrument();
+    trackFx_.Reset();
+    if (!instrument->StartSlicePreview(index_, start, end)) return false;
+    instr_ = instrument;
+    return true;
+}
 
 void PlayerChannel::StopInstrument() {
      if (instr_) {
