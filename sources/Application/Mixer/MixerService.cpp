@@ -8,7 +8,8 @@
 #include "Services/Midi/MidiService.h"
 #include "System/Console/Trace.h"
 
-MixerService::MixerService() : out_(0), sync_(0), isRendering_(false) {
+MixerService::MixerService()
+    : out_(0), sync_(0), isRendering_(false), isResampling_(false) {
     mode_ = MSRM_PLAYBACK;
 };
 
@@ -76,6 +77,10 @@ void MixerService::initRendering(MixerServiceRenderMode mode) {
 
 void MixerService::Close() {
 	if (out_) {
+    if (isResampling_) {
+        out_->EnableRendering(false);
+        isResampling_=false;
+    }
     out_->RemoveObserver(*MidiService::GetInstance());
 		out_->Close() ;
 		out_->Empty() ;
@@ -102,6 +107,28 @@ void MixerService::SetRenderMode(int mode) {
 }
 
 bool MixerService::IsRendering() { return isRendering_; }
+
+bool MixerService::StartResample(const char *path) {
+    if (!out_ || !path || !path[0] || mode_ != MSRM_PLAYBACK ||
+        isRendering_ || isResampling_) {
+        return false;
+    }
+    Lock();
+    out_->SetFileRenderer(path);
+    isResampling_ = out_->EnableRendering(true);
+    Unlock();
+    return isResampling_;
+}
+
+void MixerService::StopResample() {
+    if (!out_ || !isResampling_) return;
+    Lock();
+    out_->EnableRendering(false);
+    isResampling_ = false;
+    Unlock();
+}
+
+bool MixerService::IsResampling() const { return isResampling_; }
 
 bool MixerService::Start() {
     if (!out_ || !MidiService::GetInstance()->Start())
@@ -191,6 +218,12 @@ void MixerService::OnPlayerStart() {
 
 void MixerService::OnPlayerStop() {
 	toggleRendering(false) ;
+	// Player calls this while holding the mixer lock. Close the capture here so
+	// the following PET_STOP UI event can safely import the completed WAV.
+	if (isResampling_) {
+		out_->EnableRendering(false) ;
+		isResampling_=false ;
+	}
 } ;
 
 void MixerService::Execute(FourCC id,float value) {

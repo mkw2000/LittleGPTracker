@@ -129,6 +129,11 @@ slices, great for amen breaks and timed loops. Set to Oscillator for very grainy
 You can assign up to 256 individual slices. Of course, you are not limited to drum
 loops — just chop anything away!
 
+For breaks that do not divide cleanly, move to **Edit slices** beside the slices
+parameter. The compact waveform editor lets you place up to 15 manual markers
+(16 slices) using only the joypad. START saves them; B leaves the previous slice
+layout untouched. Manual slices still map chromatically from C-2.
+
 ### Granular timestretching with LPOF
 
 You can use `LPOF` in a looping table to scroll a short loop window through a sample independently of playback pitch — a form of granular timestretching. Set a short loop on the instrument, then add a table that advances the loop position every tick:

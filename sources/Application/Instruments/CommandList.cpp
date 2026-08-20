@@ -28,6 +28,7 @@ static FourCC _all[]= {
 	I_CMD_PAN_,
 	I_CMD_PFIN,
 	I_CMD_PLOF,
+	I_CMD_PROB,
 	I_CMD_PTCH,
 	I_CMD_RTRG,
 	I_CMD_RVRB,

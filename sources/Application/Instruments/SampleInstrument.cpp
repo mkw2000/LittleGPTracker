@@ -95,8 +95,13 @@ SampleInstrument::SampleInstrument() {
 	 Insert(loopMode_) ;
 	 loopMode_->SetInt(0) ;
 
-	 slices_=new Variable("slices",SIP_SLICES,1) ;
-	 Insert(slices_) ;
+	 WatchedVariable *sliceCount=new WatchedVariable("slices",SIP_SLICES,1) ;
+	 slices_=sliceCount ;
+	 Insert(sliceCount) ;
+	 sliceCount->AddObserver(*this) ;
+
+	 sliceMarkers_=new Variable("slice markers",SIP_SLICE_MARKERS,"") ;
+	 Insert(sliceMarkers_) ;
 
 	 loopStart_=new WatchedVariable("loopstart",SIP_LOOPSTART,0) ;
 	 Insert(loopStart_) ;
@@ -231,12 +236,27 @@ bool SampleInstrument::Start(int channel,unsigned char midinote,bool cleanstart)
 	 rp->reverse_=false ;
 
      float driverRate = float(Audio::GetInstance()->GetSampleRate());
-     int isSliced = slices_->GetInt() > 1;
+     int manualMarkers[MAX_MANUAL_SLICE_MARKERS];
+     int manualMarkerCount =
+         GetManualSliceMarkers(manualMarkers, MAX_MANUAL_SLICE_MARKERS);
+     int sliceCount = manualMarkerCount > 0
+                          ? manualMarkerCount + 1
+                          : slices_->GetInt();
+     int isSliced = sliceCount > 1;
      if (isSliced) {
-		 if (rp->midiNote_ > slices_->GetInt() - 1) return false; // No sound outside of slice range
-		 int slice = rp->rendLoopEnd_ / slices_->GetInt();
-		 rp->rendLoopStart_ = rp->midiNote_ * slice;
-		 rp->rendLoopEnd_ = (rp->midiNote_ + 1) * slice;
+		 if (rp->midiNote_ > sliceCount - 1) return false; // No sound outside of slice range
+		 if (manualMarkerCount > 0) {
+			 int sliceIndex = rp->midiNote_;
+			 rp->rendLoopStart_ =
+			     sliceIndex == 0 ? 0 : manualMarkers[sliceIndex - 1];
+			 rp->rendLoopEnd_ = sliceIndex == manualMarkerCount
+			                        ? rp->rendLoopEnd_
+			                        : manualMarkers[sliceIndex];
+		 } else {
+			 int slice = rp->rendLoopEnd_ / sliceCount;
+			 rp->rendLoopStart_ = rp->midiNote_ * slice;
+			 rp->rendLoopEnd_ = (rp->midiNote_ + 1) * slice;
+		 }
 	 }
 
 	 switch (loopmode) {
@@ -1027,13 +1047,94 @@ int SampleInstrument::GetVolume() {
 
 int SampleInstrument::GetSampleSize(int channel) {
 	if (source_) {
-		 renderParams *rp=renderParams_+channel ;
-		return source_->GetSize(rp->midiNote_) ;
+		int note=(channel>=0 && channel<SONG_CHANNEL_COUNT)
+		             ? renderParams_[channel].midiNote_
+		             : -1 ;
+		return source_->GetSize(note) ;
 	} ;
 	return 0 ;
 } ;
 
 int SampleInstrument::GetLoopEnd() { return loopEnd_->GetInt(); }
+
+int SampleInstrument::GetManualSliceMarkers(int *markers, int capacity) const {
+    if (!markers || capacity <= 0 || !sliceMarkers_) return 0;
+    const char *encoded = sliceMarkers_->GetString();
+    if (!encoded || !encoded[0]) return 0;
+
+    int count = 0;
+    int previous = 0;
+    const char *cursor = encoded;
+    int sampleEnd = loopEnd_ ? loopEnd_->GetInt() : 0;
+    while (*cursor && count < capacity) {
+        char *next = 0;
+        long value = strtol(cursor, &next, 16);
+        if (next == cursor) break;
+        if (value > previous && value > 0 && value < sampleEnd) {
+            markers[count++] = (int)value;
+            previous = (int)value;
+        }
+        cursor = (*next == ',') ? next + 1 : next;
+        if (*next && *next != ',') break;
+    }
+    return count;
+}
+
+void SampleInstrument::SetManualSliceMarkers(const int *markers, int count) {
+    if (!sliceMarkers_) return;
+    if (count < 0) count = 0;
+    if (count > MAX_MANUAL_SLICE_MARKERS)
+        count = MAX_MANUAL_SLICE_MARKERS;
+
+    std::string encoded;
+    int previous = 0;
+    int sampleEnd = loopEnd_->GetInt();
+    int accepted = 0;
+    for (int i = 0; i < count; ++i) {
+        int marker = markers[i];
+        if (marker <= previous || marker <= 0 || marker >= sampleEnd) continue;
+        char value[16];
+        snprintf(value, sizeof(value), "%X", marker);
+        if (!encoded.empty()) encoded += ',';
+        encoded += value;
+        previous = marker;
+        accepted++;
+    }
+    sliceMarkers_->SetString(encoded.c_str(), false);
+    slices_->SetInt(accepted + 1, false);
+}
+
+int SampleInstrument::GetWaveformPeak(int start, int end,
+                                      int maximumFrames) const {
+    if (!source_ || source_->IsMulti()) return 0;
+    int size = source_->GetSize(-1);
+    int channels = source_->GetChannelCount(-1);
+    const short *samples = (const short *)source_->GetSampleBuffer(-1);
+    if (!samples || channels < 1 || start < 0 || start >= size) return 0;
+    if (end > size) end = size;
+    if (end <= start) end = start + 1;
+
+    int stride = 1;
+    int span = end - start;
+    if (maximumFrames > 0 && span > maximumFrames)
+        stride = (span + maximumFrames - 1) / maximumFrames;
+
+    int peak = 0;
+    for (int frame = start; frame < end; frame += stride) {
+        for (int channel = 0; channel < channels; ++channel) {
+            int value = samples[frame * channels + channel];
+            if (value < 0) value = -value;
+            if (value > peak) peak = value;
+        }
+    }
+    return peak;
+}
+
+int SampleInstrument::GetSampleChannelCount() const {
+    return (source_ && !source_->IsMulti())
+               ? source_->GetChannelCount(-1)
+               : 0;
+}
 
 bool SampleInstrument::IsInitialized() {
     return (source_!=0) ;
@@ -1060,6 +1161,8 @@ void SampleInstrument::updateInstrumentData(bool search) {
 
 	Variable *v=FindVariable(SIP_END) ;
 	v->SetInt(instrSize) ;
+	sliceMarkers_->SetString("", false) ;
+	slices_->SetInt(1, false) ;
 	v=FindVariable(SIP_LOOPSTART) ;
 	v->SetInt(0) ;
 	v=FindVariable(SIP_START) ;
@@ -1073,6 +1176,12 @@ void SampleInstrument::Update(Observable &o,I_ObservableData *d)
 	FourCC id=v.GetID() ;
 
 	switch(id) {
+		case SIP_SLICES:
+			// Editing the normal slices field explicitly switches the
+			// instrument back to equal slicing. The manual editor updates this
+			// value without notification, so its marker layout remains active.
+			sliceMarkers_->SetString("", false) ;
+			break ;
 		case SIP_SAMPLE:	
 		{
 			if (running_) {

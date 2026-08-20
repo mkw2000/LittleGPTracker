@@ -353,6 +353,7 @@ To move from one screen to the other, press the RTrigger combined with the direc
 - **Wet:** Sets how much reverb is mixed into the rendered sample, from 0% to 100%.
 - **Tail:** Adds up to 5000 ms for the reverb to ring out after the source sample ends.
 - **Render reverb:** Renders the selected settings to a new WAV and assigns that WAV to the current instrument. Stop playback before rendering.
+- **Resample mix:** Starts song playback at the current song row and records Piggy's stereo master, including realtime track effects. Press A on the action again or press START to stop; the numbered `resample_XX.wav` is loaded and assigned to the current instrument.
 
 Select a preset with A+Left/Right, adjust Wet and Tail, then move to Render reverb and press A. The original WAV is preserved; repeated renders receive numbered filenames rather than overwriting an existing file.
 
@@ -383,6 +384,7 @@ In oscillator modes, under 0x80 the feedback of specified length is added to the
   - oscillator is a special mode where the loop selection (from loop start to loop end) is taken as oscillator data and automatically tuned. Experiment with different settings, do not forget 'root note' is your friend to tune the oscillator back in a useful range
   - looper sync will automatically tune a loop so that it plays exactly 16 bars. Use the root note to play twice faster/slower
 - **slices:** divides the sample into equal slices, mapped chromatically from C-2 upward. Set to 1 to disable. Example: slices == 4 gives four slices on C-2, C#-2, D-2, D#-2. When slices > 1, the active loop mode applies within each slice — use "loop" for looped slices, "none" for one-shot.
+- **Edit slices:** opens the manual waveform slicer for WAV instruments. LEFT/RIGHT moves the cursor, L makes movement sample-fine, R moves coarsely, UP/DOWN jumps between markers, and A adds or removes a marker. START applies and B cancels. Manual markers support up to 16 slices and are saved in the project; instruments without markers keep the original equal-slice behavior. Editing the normal slices value switches back to equal slicing.
 - **start:** start point of the sample regardless of if loop is enabled; in hex
 - **loop Start:** start point of the sample when loop is enabled; in hex
 - **loop End:** end point of the sample; in hex. You can play samples backwards by setting the end value lower than the start!
@@ -585,6 +587,10 @@ Sets MIDI note velocity
 ## PLOF aabb
 
 **PLayOFfset virtually cuts any sample in 256 chunks. jump absolutely to chunk aa or relatively move forward/back bb chunks.**
+
+## PROB --bb
+
+**Sets the chance that the note on this phrase row will trigger. `00` never plays and `FF` always plays.** A failed probability check does not cut off the note that is already sounding, and the row's other commands still run. PROB is a phrase note gate; it has no effect in a table.
 
 ## PTCH aabb
 

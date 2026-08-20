@@ -200,6 +200,7 @@
     <ClCompile Include="..\sources\Application\Views\ModalDialogs\CommandSelectorModal.cpp" />
     <ClCompile Include="..\sources\Application\Views\ModalDialogs\ImportSampleDialog.cpp" />
     <ClCompile Include="..\sources\Application\Views\ModalDialogs\MessageBox.cpp" />
+    <ClCompile Include="..\sources\Application\Views\ModalDialogs\SliceEditorModal.cpp" />
     <ClCompile Include="..\sources\Application\Views\ModalDialogs\NewProjectDialog.cpp" />
     <ClCompile Include="..\sources\Application\Views\ModalDialogs\SelectProjectDialog.cpp" />
     <ClCompile Include="..\sources\Application\Views\NullView.cpp" />
@@ -347,6 +348,7 @@
     <ClInclude Include="..\sources\Application\Views\ModalDialogs\CommandSelectorModal.h" />
     <ClInclude Include="..\sources\Application\Views\ModalDialogs\ImportSampleDialog.h" />
     <ClInclude Include="..\sources\Application\Views\ModalDialogs\MessageBox.h" />
+    <ClInclude Include="..\sources\Application\Views\ModalDialogs\SliceEditorModal.h" />
     <ClInclude Include="..\sources\Application\Views\ModalDialogs\NewProjectDialog.h" />
     <ClInclude Include="..\sources\Application\Views\ModalDialogs\SelectProjectDialog.h" />
     <ClInclude Include="..\sources\Application\Views\NullView.h" />

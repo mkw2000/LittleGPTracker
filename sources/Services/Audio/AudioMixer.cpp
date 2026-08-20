@@ -48,6 +48,7 @@ AudioMixer::AudioMixer(const char *name):
 } ;
 
 AudioMixer::~AudioMixer() {
+	EnableRendering(false) ;
 	SAFE_FREE(mixBuffer_) ;
 	mixBufferCapacity_=0 ;
 }
@@ -56,21 +57,32 @@ void AudioMixer::SetFileRenderer(const char *path) {
 	renderPath_=path ;
 } ;
 
-void AudioMixer::EnableRendering(bool enable) {
+bool AudioMixer::EnableRendering(bool enable) {
 
-	if (enable==enableRendering_) {
-		return ;
+	if (enable && enableRendering_) {
+		return writer_ && writer_->IsOpen() ;
+	}
+	if (!enable && !enableRendering_ && !writer_) {
+		return true ;
 	}
 
 	if (enable) {
 		writer_=new WavFileWriter(renderPath_.c_str()) ;
+		if (!writer_ || !writer_->IsOpen()) {
+			SAFE_DELETE(writer_) ;
+			return false ;
+		}
+		enableRendering_=true ;
+		return true ;
 	} 
 
-	enableRendering_=enable ;
-	if (!enable) {
-		writer_->Close() ;
+	enableRendering_=false ;
+	bool result=true ;
+	if (writer_) {
+		result=writer_->Close() ;
 		SAFE_DELETE(writer_) ;
 	}
+	return result ;
 } ;
 
 bool AudioMixer::Render(fixed *buffer,int samplecount) {
@@ -170,7 +182,9 @@ bool AudioMixer::Render(fixed *buffer,int samplecount) {
 		if (!gotData) {
 			memset(buffer,0,samplecount*2*sizeof(fixed)) ;
 		} ;
-		writer_->AddBuffer(buffer,samplecount) ;
+		if (!writer_->AddBuffer(buffer,samplecount)) {
+			enableRendering_=false ;
+		}
 	}
      return gotData ;
 } ;

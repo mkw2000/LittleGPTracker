@@ -41,3 +41,7 @@ void UIActionField::OnClick() {
 const char *UIActionField::GetString() {
 	return name_.c_str() ;
 } ;
+
+void UIActionField::SetString(const char *name) {
+	name_=name?name:"" ;
+} ;

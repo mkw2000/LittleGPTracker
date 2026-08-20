@@ -52,6 +52,9 @@ public:
     void SetMasterVolume(int);
     void SetRenderMode(int);
     bool IsRendering();
+    bool StartResample(const char *path);
+    void StopResample();
+    bool IsResampling() const;
     int GetPlayedBufferPercentage() ;
 	
 	virtual void Execute(FourCC id,float value) ;
@@ -71,5 +74,6 @@ private:
   MixerServiceRenderMode mode_;
   SDL_mutex *sync_;
   bool isRendering_;
+  bool isResampling_;
 } ;
 #endif

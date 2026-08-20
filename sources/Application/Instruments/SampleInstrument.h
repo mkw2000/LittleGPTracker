@@ -37,6 +37,7 @@ enum SampleInstrumentLoopMode {
 #define SIP_INTERPOLATION   MAKE_FOURCC('I','N','T','P')
 #define SIP_SAMPLE 		    MAKE_FOURCC('S','M','P','L')
 #define SIP_SLICES 		    MAKE_FOURCC('S','L','C','S')
+#define SIP_SLICE_MARKERS   MAKE_FOURCC('S','M','R','K')
 #define SIP_FILTMODE		MAKE_FOURCC('F','I','M','O') 
 #define SIP_ATTENUATE		MAKE_FOURCC('F','I','A','T')
 #define SIP_FILTMIX			MAKE_FOURCC('F','M','I','X')
@@ -51,6 +52,7 @@ enum SampleInstrumentLoopMode {
 #define SIP_IR_WET MAKE_FOURCC('I', 'R', 'W', 'T')
 
 #define FB_BUFFER_LENGTH 3500 // (in samples)
+#define MAX_MANUAL_SLICE_MARKERS 15
 
 class SampleInstrument: public I_Instrument,I_Observer {
 
@@ -89,6 +91,10 @@ public:
 	   void SetVolume(int) ;
 	   int GetSampleSize(int channel=-1) ;
        int GetLoopEnd();
+       int GetManualSliceMarkers(int *markers, int capacity) const;
+       void SetManualSliceMarkers(const int *markers, int count);
+       int GetWaveformPeak(int start, int end, int maximumFrames=512) const;
+       int GetSampleChannelCount() const;
        virtual const char *GetName();
        virtual const char *GetFileName();
  
@@ -132,6 +138,7 @@ private:
 	   Variable *pan_ ;
 	   Variable *loopMode_ ;
 	   Variable *slices_ ;
+	   Variable *sliceMarkers_ ;
 	   Variable *interpolation_ ;
        Variable *printFx_;
        Variable *irPad_;

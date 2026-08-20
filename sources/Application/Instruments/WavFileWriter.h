@@ -8,12 +8,17 @@ class WavFileWriter {
 public:
 	WavFileWriter(const char *path) ;
 	~WavFileWriter() ;
-	void AddBuffer(fixed *,int size) ; // size in samples
-	void Close() ;
+	bool AddBuffer(fixed *,int size) ; // size in stereo frames
+	bool Close() ;
+	bool IsOpen() const ;
 private:
+	bool FlushBuffer() ;
+	bool Write(const void *data,int size,int count) ;
 	int sampleCount_ ;
 	short *buffer_ ;
 	int bufferSize_ ;
+	int bufferedFrames_ ;
+	bool writeFailed_ ;
 	I_File *file_ ;
 } ;
 #endif

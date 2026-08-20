@@ -354,6 +354,9 @@
     <ClCompile Include="..\sources\Application\Views\ModalDialogs\MessageBox.cpp">
       <Filter>Source Files\Application\Views\ModalDialogs</Filter>
     </ClCompile>
+    <ClCompile Include="..\sources\Application\Views\ModalDialogs\SliceEditorModal.cpp">
+      <Filter>Source Files\Application\Views\ModalDialogs</Filter>
+    </ClCompile>
     <ClCompile Include="..\sources\Application\Views\ModalDialogs\NewProjectDialog.cpp">
       <Filter>Source Files\Application\Views\ModalDialogs</Filter>
     </ClCompile>
@@ -771,6 +774,9 @@
       <Filter>Source Files\Application\Views\ModalDialogs</Filter>
     </ClInclude>
     <ClInclude Include="..\sources\Application\Views\ModalDialogs\MessageBox.h">
+      <Filter>Source Files\Application\Views\ModalDialogs</Filter>
+    </ClInclude>
+    <ClInclude Include="..\sources\Application\Views\ModalDialogs\SliceEditorModal.h">
       <Filter>Source Files\Application\Views\ModalDialogs</Filter>
     </ClInclude>
     <ClInclude Include="..\sources\Application\Views\ModalDialogs\NewProjectDialog.h">

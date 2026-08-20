@@ -141,6 +141,11 @@ static inline std::string* getHelpLegend(FourCC command) {
 			result[0].assign("PitchFINetune:aabb");
 			result[1].assign("fine tune to ");
 			break;
+		case I_CMD_PROB:
+			result[0].assign("PROBability:--bb");
+			result[1].assign("chance this row's note");
+			result[2].assign("plays: 00 never, FF always");
+			break;
 		case I_CMD_DLAY:
 			result[0].assign("DeLAY:--bb");
 			result[1].assign("delay bb tics");

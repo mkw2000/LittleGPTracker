@@ -22,6 +22,12 @@ The existing baseline commit is kept intact. Follow-up work is grouped by behavi
 - Routes the commands from both phrases and tables without changing the project file format.
 - Keeps all effects disabled until commanded, preserving the sound of existing projects.
 
+### Handheld sampling and sequencing
+
+- Adds a compact waveform editor for up to 16 persistent manual slices while retaining the existing equal-slice behavior for old projects.
+- Adds explicit `Resample mix` capture in Instrument View. It records the stereo master, including realtime effects, into a numbered project WAV and assigns it to the selected instrument when playback stops.
+- Adds phrase-note probability with `PROB --bb`; `00` never triggers, `FF` always triggers, and a failed note leaves the currently playing voice alone.
+
 ### PSP lifecycle and diagnostics
 
 - Moves callback registration until after application and audio initialization.
@@ -62,6 +68,12 @@ Realtime FX checks run on macOS on 2026-08-19:
 - `make PLATFORM=MACOS -j4` produced and signed the arm64 app bundle.
 - The built app completed a local startup smoke test.
 - A fresh `make PLATFORM=PSP -j4` build passed with PSPDEV v20260801 and produced `projects/buildPSP/EBOOT.PBP`; real-device audio-load testing remains pending.
+
+Waveform slicing, resampling, and probability checks run on macOS on 2026-08-19:
+
+- `make PLATFORM=MACOS -j4` produced and signed the arm64 app bundle, and the app passed a local startup smoke test.
+- A fresh `make PLATFORM=PSP -j4` completed with the installed PSPDEV toolchain and produced a new `projects/buildPSP/EBOOT.PBP`.
+- Manual interaction, capture timing, Memory Stick write speed, and playback load still require a real-PSP pass.
 
 The following checks were run on macOS on 2026-08-11:
 

@@ -38,6 +38,32 @@ Recommended reading to get you started:
 - [Little Piggy Tracker Configuration](docs/LittlePiggyTrackerConf.md)
 - [Tips and Tricks](docs/wiki/tips_and_tricks.md)
 
+## PSP Development Build
+
+Builds require the [PSPDEV toolchain](https://github.com/djdiskmachine/pspdev) and Python 3 with Pillow. On Ubuntu, install the host dependencies with:
+
+```sh
+sudo apt install -y build-essential cmake pkgconf libusb-0.1 libgpgme11 \
+  libarchive-tools fakeroot python3 python3-pillow
+```
+
+After installing the toolchain, set `PSPDEV` to its installation directory and add its `bin` directory to `PATH`:
+
+```sh
+export PSPDEV="$HOME/pspdev"
+export PATH="$PSPDEV/bin:$PATH"
+```
+
+From the repository root, perform a clean build from `projects`:
+
+```sh
+cd projects
+make PLATFORM=PSP clean
+make PLATFORM=PSP -j4
+```
+
+The finished PSP package is written to `projects/buildPSP/EBOOT.PBP`. Use the clean build when switching branches or after updating the PSP toolchain. Some PSP SDK versions generate malformed incremental `.d` dependency files, which can cause `make PLATFORM=PSP` to fail before compilation; `make PLATFORM=PSP clean` removes those generated files.
+
 ## Features per platform
 
 | Platform    | MIDI_Possible | MIDI_enabled | Soundfonts | Note                                 |
@@ -60,3 +86,5 @@ Recommended reading to get you started:
 * **MIDI functionality __greatly__ depends on kernel support, please feature request your favourite OS maintainer =)**
 * **The built-in instrument reverb is rendered natively on this fork; it preserves the source WAV and does not require an external FFmpeg process.**
 * **Use Instrument View's explicit `Render reverb` action after selecting a preset, wet amount, and tail length.**
+* **Instrument View now includes a joypad-first manual waveform slicer and `Resample mix`, which records the realtime master output to a new numbered WAV and assigns it to the current instrument.**
+* **Use `PROB --bb` on phrase rows for note probability (`00` never, `FF` always).**

@@ -13,6 +13,7 @@ public:
 	virtual void ProcessArrow(unsigned short mask) {} ;
 	virtual void OnClick() ;
 	const char *GetString() ;
+	void SetString(const char *name) ;
 
 protected:
 	std::string name_ ;

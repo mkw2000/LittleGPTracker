@@ -19,7 +19,7 @@ public:
 	virtual ~AudioMixer() ;
 	virtual bool Render(fixed *buffer,int samplecount) ;
 	void SetFileRenderer(const char *path) ;
-	void EnableRendering(bool enable) ;
+	bool EnableRendering(bool enable) ;
 	void SetVolume(fixed volume) ;
     unsigned int GetPeakLevel() const { return peakMixerLevel_; }
     unsigned int GetPreMasterVolumePeakLevel() const {

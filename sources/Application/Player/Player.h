@@ -111,6 +111,7 @@ protected:
 	void updateChainPos(int position,int channel,int hop=0) ;
 	void updatePhrasePos(int pos,int channel) ;
 	void playCursorPosition(int channel) ;
+    bool passesProbability(int phrase, int position) ;
     int  getChannelHop(int channel,int pos) ;
 	void moveToNextStep() ;
 	void moveToNextPhrase(int channel,int hop=-1) ;
@@ -154,6 +155,7 @@ protected:
 
 	bool retrigAllImmediate_ ;
 	unsigned char retrigPos_ ;
+	unsigned int probabilityState_ ;
 };
 
 #endif

@@ -11,11 +11,21 @@
 #include "Foundation/Variables/Variable.h"
 #include "ModalDialogs/ImportSampleDialog.h"
 #include "ModalDialogs/MessageBox.h"
+#include "ModalDialogs/SliceEditorModal.h"
+#include "Application/Mixer/MixerService.h"
 #include "System/System/System.h"
 
 #define ACTION_RENDER_REVERB MAKE_FOURCC('R', 'R', 'V', 'B')
+#define ACTION_EDIT_SLICES MAKE_FOURCC('E', 'S', 'L', 'C')
+#define ACTION_RESAMPLE_MIX MAKE_FOURCC('R', 'S', 'M', 'P')
 
 void ImportSampleDialogCallback(View &v, ModalView &dialog) {
+    ((InstrumentView &)v).OnFocus();
+}
+
+void SliceEditorDialogCallback(View &v, ModalView &dialog) {
+    if (dialog.GetReturnCode())
+        v.SetNotification("Manual slices applied");
     ((InstrumentView &)v).OnFocus();
 }
 
@@ -25,12 +35,20 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data) {
 	lastFocusID_=0 ;
 	current_=0 ;
 	reverbApply_=0 ;
+	sliceEdit_=0 ;
+	resampleApply_=0 ;
 	renderingReverb_=false ;
 	reverbRefreshPending_=false ;
+	resampling_=false ;
+	resampleActionActive_=false ;
+	resampleFinalizing_=false ;
+	resampleRefreshPending_=false ;
+	resampleInstrument_=-1 ;
 	onInstrumentChange() ;
 }
 
 InstrumentView::~InstrumentView() {
+	if (resampling_) MixerService::GetInstance()->StopResample();
 }
 
 InstrumentType InstrumentView::getInstrumentType() {
@@ -54,6 +72,8 @@ void InstrumentView::onInstrumentChange() {
 		old->RemoveObserver(*this) ;
 	} ;
 	reverbApply_=0 ;
+	sliceEdit_=0 ;
+	resampleApply_=0 ;
 	T_SimpleList<UIField>::Empty() ;
 
 	InstrumentType it=getInstrumentType() ;
@@ -117,6 +137,14 @@ void InstrumentView::fillSampleParameters() {
                                      position);
     reverbApply_->AddObserver(*this);
     T_SimpleList<UIField>::Insert(reverbApply_);
+
+    position._x += 16;
+    resampleApply_ = new UIActionField(
+        resampling_ ? "Stop resample" : "Resample mix",
+        ACTION_RESAMPLE_MIX, position);
+    resampleApply_->AddObserver(*this);
+    T_SimpleList<UIField>::Insert(resampleApply_);
+    position._x -= 16;
 
     position._y += 1;
     v=instrument->FindVariable(SIP_VOLUME) ;
@@ -216,6 +244,12 @@ void InstrumentView::fillSampleParameters() {
 	f1=new UIIntVarField(position,*v,"slices: %2.2X",1,0xFF,1,0x10) ;
 	T_SimpleList<UIField>::Insert(f1) ;
 
+	position._x+=12 ;
+	sliceEdit_=new UIActionField("Edit slices",ACTION_EDIT_SLICES,position) ;
+	sliceEdit_->AddObserver(*this) ;
+	T_SimpleList<UIField>::Insert(sliceEdit_) ;
+	position._x-=12 ;
+
 	position._y+=1 ;
 	v=instrument->FindVariable(SIP_START) ;
 	f1=new UIBigHexVarField(position,*v,7,"start: %7.7X",0,instrument->GetSampleSize()-1,16) ;
@@ -298,6 +332,23 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 
 	isDirty_=false ;
 	bool renderReverb = (mask == EPBM_A) && (GetFocus() == reverbApply_);
+	bool editSlices = (mask == EPBM_A) && (GetFocus() == sliceEdit_);
+	bool resampleAction = (mask == EPBM_A) && (GetFocus() == resampleApply_);
+
+	if (resampling_ && !resampleAction) {
+		if (mask & EPBM_START) {
+			resampleActionActive_=true ;
+			Player::GetInstance()->Stop() ;
+			resampleActionActive_=false ;
+			if (resampleRefreshPending_) {
+				resampleRefreshPending_=false ;
+				onInstrumentChange() ;
+			}
+		} else {
+			View::SetNotification("A or START finishes resample");
+		}
+		return ;
+	}
 
 	if (viewMode_==VM_NEW) {
 		if (mask==EPBM_A) {
@@ -362,11 +413,11 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	// Rendering can change the current sample, which notifies this view. Do not
 	// rebuild the field list until UIActionField::OnClick/NotifyObservers has
 	// fully returned; deleting reverbApply_ inside its own callback is a UAF.
-	if (renderReverb) {
-		if (reverbRefreshPending_) {
-			reverbRefreshPending_=false ;
-			onInstrumentChange() ;
-		}
+	if (renderReverb || resampleAction) {
+		bool refresh=reverbRefreshPending_ || resampleRefreshPending_ ;
+		reverbRefreshPending_=false ;
+		resampleRefreshPending_=false ;
+		if (refresh) onInstrumentChange() ;
 		return ;
 	}
 
@@ -408,7 +459,8 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 
         // A modifier
 
-        if ((mask == EPBM_A) && !renderReverb) {
+        if ((mask == EPBM_A) && !renderReverb && !editSlices &&
+            !resampleAction) {
             FourCC varID = GetFocus()->GetVariableID();
             if ((varID == SIP_TABLE) || (varID == MIP_TABLE) ||
                 (varID == SIP_SAMPLE)) {
@@ -499,6 +551,104 @@ void InstrumentView::DrawView() {
 
 void InstrumentView::OnFocus() { onInstrumentChange(); }
 
+bool InstrumentView::startResample() {
+    Player *player=Player::GetInstance() ;
+    if (player->IsRunning()) {
+        View::SetNotification("Stop playback before resampling");
+        return false;
+    }
+    SamplePool *pool=SamplePool::GetInstance() ;
+    if (pool->GetNameListSize()>=MAX_PIG_SAMPLES) {
+        View::SetNotification("Sample pool is full");
+        return false;
+    }
+
+    Path samples("project:samples") ;
+    bool found=false ;
+    for (int version=1;version<=99;version++) {
+        char filename[24] ;
+        snprintf(filename,sizeof(filename),"resample_%02d.wav",version) ;
+        Path output=samples.Descend(filename) ;
+        if (!output.Exists()) {
+            resampleFileName_=filename ;
+            resamplePath_=output.GetPath() ;
+            found=true ;
+            break ;
+        }
+    }
+    if (!found) {
+        View::SetNotification("No free resample filename");
+        return false;
+    }
+
+    MixerService *mixer=MixerService::GetInstance() ;
+    if (!mixer->StartResample(resamplePath_.c_str())) {
+        View::SetNotification("Could not create resample WAV");
+        return false;
+    }
+    resampleInstrument_=viewData_->currentInstrument_ ;
+    resampling_=true ;
+    player->OnStartButton(PM_SONG,viewData_->songX_,false,
+                          viewData_->songX_) ;
+    if (!player->IsRunning()) {
+        mixer->StopResample() ;
+        FileSystem::GetInstance()->Delete(resamplePath_.c_str()) ;
+        resampling_=false ;
+        View::SetNotification("Could not start song resample");
+        return false;
+    }
+    if (resampleApply_) resampleApply_->SetString("Stop resample") ;
+    isDirty_=true ;
+    View::SetNotification("Resampling mix - A/START to finish");
+    return true;
+}
+
+void InstrumentView::finishResample() {
+    if (!resampling_) return ;
+    MixerService *mixer=MixerService::GetInstance() ;
+    if (mixer->IsResampling()) mixer->StopResample() ;
+    resampling_=false ;
+    resampleFinalizing_=true ;
+
+    SamplePool *pool=SamplePool::GetInstance() ;
+    int sampleIndex=pool->Reassign(resampleFileName_) ;
+    bool assigned=false ;
+    if (sampleIndex>=0) {
+        SoundSource *source=pool->GetSource(sampleIndex) ;
+        InstrumentBank *bank=project_->GetInstrumentBank() ;
+        SampleInstrument *instrument=static_cast<SampleInstrument *>(
+            bank->GetInstrument(resampleInstrument_)) ;
+        assigned=source && source->GetSize(-1)>0 && instrument &&
+                 instrument->AssignSampleImmediate(sampleIndex) ;
+    }
+    if (assigned) {
+        std::string message="Selected "+resampleFileName_ ;
+        View::SetNotification(message.c_str()) ;
+        resampleRefreshPending_=true ;
+    } else {
+        // If loading itself failed, remove only the new, unusable capture.
+        // Once Reassign has inserted it into the pool, keep the WAV even if
+        // assignment unexpectedly fails so the pool never points at a deleted
+        // backing file.
+        if (sampleIndex<0)
+            FileSystem::GetInstance()->Delete(resamplePath_.c_str()) ;
+        View::SetNotification("Resample was empty or could not load");
+    }
+    resampleFinalizing_=false ;
+    resampleInstrument_=-1 ;
+}
+
+void InstrumentView::OnPlayerUpdate(PlayerEventType eventType,
+                                    unsigned int tick) {
+    if (eventType==PET_STOP && resampling_) {
+        finishResample() ;
+        if (!resampleActionActive_ && resampleRefreshPending_) {
+            resampleRefreshPending_=false ;
+            onInstrumentChange() ;
+        }
+    }
+}
+
 void InstrumentView::Update(Observable &o,I_ObservableData *d) {
     if (&o == reverbApply_) {
 		renderingReverb_=true ;
@@ -508,8 +658,37 @@ void InstrumentView::Update(Observable &o,I_ObservableData *d) {
 		renderingReverb_=false ;
         return;
     }
+	if (&o == sliceEdit_) {
+		SampleInstrument *instrument=static_cast<SampleInstrument *>(current_) ;
+		if (Player::GetInstance()->IsRunning()) {
+			View::SetNotification("Stop playback before editing slices") ;
+		} else if (!instrument || instrument->GetSampleSize()<=1 ||
+		           instrument->GetSampleChannelCount()==0) {
+			View::SetNotification("Select a WAV sample first") ;
+		} else {
+			DoModal(new SliceEditorModal(*this,instrument),
+			        SliceEditorDialogCallback) ;
+		}
+		return ;
+	}
+	if (&o == resampleApply_) {
+		resampleActionActive_=true ;
+		if (resampling_) {
+			Player *player=Player::GetInstance() ;
+			if (player->IsRunning()) player->Stop() ;
+			else finishResample() ;
+		} else {
+			startResample() ;
+		}
+		resampleActionActive_=false ;
+		return ;
+	}
 	if (renderingReverb_) {
 		reverbRefreshPending_=true ;
+		return ;
+	}
+	if (resampleFinalizing_ || resampleActionActive_) {
+		resampleRefreshPending_=true ;
 		return ;
 	}
 

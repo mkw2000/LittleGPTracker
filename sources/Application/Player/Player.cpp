@@ -25,6 +25,7 @@ Player::Player() {
 	sequencerMode_=SM_SONG;
 	lastPercentage_=0;
 	retrigAllImmediate_=false;
+	probabilityState_=0x6D2B79F5U;
 	startTime_=0;
 	currentTime_=0;
 
@@ -87,6 +88,8 @@ void Player::Start(PlayMode mode, bool forceSongMode) {
 
     System *system = System::GetInstance();
     now_ = startClock_ = system->GetClock();
+    probabilityState_ = ((unsigned int)startClock_ ^ 0xA341316CU);
+    if (probabilityState_ == 0) probabilityState_ = 0x6D2B79F5U;
 
     // Sets play mode.
     // DO I need playMode_ in view data ?
@@ -655,6 +658,10 @@ bool Player::ProcessChannelCommand(int channel, FourCC cmd, ushort param) {
         }
         return true;
         break;
+    case I_CMD_PROB:
+        // PROB is consumed by playCursorPosition before the note starts.
+        // Commands on the row still run even when the note is skipped.
+        return true;
     case I_CMD_TABL: {
         TableHolder *th = TableHolder::GetInstance();
         TablePlayback &tpb = TablePlayback::GetTablePlayback(channel);
@@ -808,7 +815,10 @@ void Player::playCursorPosition(int channel) {
         TableHolder *th = TableHolder::GetInstance();
         TablePlayback &tpb = TablePlayback::GetTablePlayback(channel);
 
-        if (note != 0xFF) {
+        bool notePasses = (note == 0xFF) ||
+                          passesProbability(currentPhrase, pos);
+
+        if ((note != 0xFF) && notePasses) {
 
             // Stop instrument if playing
 
@@ -873,7 +883,8 @@ void Player::playCursorPosition(int channel) {
                 }
             }
         }
-        if ((note != 0xFF) || (instr != 0xFF)) {
+        if (((note != 0xFF) && notePasses) ||
+            ((note == 0xFF) && (instr != 0xFF))) {
             I_Instrument *instrument = mixer_->GetInstrument(channel);
             if (instrument) {
                 if (instrument->GetTableAutomation()) {
@@ -885,6 +896,29 @@ void Player::playCursorPosition(int channel) {
             }
         }
     }
+}
+
+bool Player::passesProbability(int phrase, int position) {
+    Phrase *data = viewData_->song_->phrase_;
+    int row = phrase * 16 + position;
+    int probability = -1;
+    if (data->cmd1_[row] == I_CMD_PROB) {
+        probability = data->param1_[row] & 0xFF;
+    } else if (data->cmd2_[row] == I_CMD_PROB) {
+        probability = data->param2_[row] & 0xFF;
+    }
+
+    if (probability < 0 || probability >= 0xFF) return true;
+    if (probability == 0) return false;
+
+    // xorshift32 is tiny enough for the PSP and gives each triggered PROB row
+    // a fresh decision without pulling in the platform rand implementation.
+    unsigned int x = probabilityState_;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    probabilityState_ = x;
+    return (x & 0xFF) < (unsigned int)probability;
 }
 
 int Player::getChannelHop(int channel, int pos) {

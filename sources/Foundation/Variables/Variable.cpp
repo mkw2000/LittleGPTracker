@@ -259,6 +259,9 @@ void Variable::CopyFrom(Variable &other) {
     value_ = other.value_;
     list_ = other.list_;
     listSize_ = other.listSize_;
+    if (other.type_ == STRING) {
+        stringValue_ = other.stringValue_;
+    }
     onChange();
 }
 

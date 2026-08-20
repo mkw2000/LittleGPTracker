@@ -5,6 +5,7 @@
 #include "BaseClasses/FieldView.h"
 #include "Foundation/Observable.h"
 #include "ViewData.h"
+#include <string>
 
 class UIActionField;
 
@@ -15,7 +16,7 @@ public:
 
 	virtual void ProcessButtonMask(unsigned short mask,bool pressed) ;
 	virtual void DrawView() ;
-	virtual void OnPlayerUpdate(PlayerEventType,unsigned int) {} ;
+	virtual void OnPlayerUpdate(PlayerEventType,unsigned int) ;
 	virtual void OnFocus() ;
 
 protected:
@@ -23,6 +24,8 @@ protected:
 	void onInstrumentChange() ;
 	void fillSampleParameters() ;
 	void fillMidiParameters() ;
+	bool startResample() ;
+	void finishResample() ;
 	InstrumentType getInstrumentType() ;
 	void Update(Observable &o,I_ObservableData *d) ;
 
@@ -31,7 +34,16 @@ private:
 	FourCC lastFocusID_ ;
 	I_Instrument *current_ ;
 	UIActionField *reverbApply_ ;
+	UIActionField *sliceEdit_ ;
+	UIActionField *resampleApply_ ;
 	bool renderingReverb_ ;
 	bool reverbRefreshPending_ ;
+	bool resampling_ ;
+	bool resampleActionActive_ ;
+	bool resampleFinalizing_ ;
+	bool resampleRefreshPending_ ;
+	int resampleInstrument_ ;
+	std::string resampleFileName_ ;
+	std::string resamplePath_ ;
 } ;
 #endif
