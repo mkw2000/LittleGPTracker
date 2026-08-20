@@ -115,11 +115,6 @@ bool PlayerChannel::Render(fixed *buffer,int samplecount) {
    }
 
    bool hasInput=status && !muted_;
-   if (!hasInput) {
-       for (int i=0;i<samplecount*2;i++) {
-           buffer[i]=0;
-       }
-   }
    int stepSamples=SyncMaster::GetInstance()->GetStepSampleCount();
    bool fxStatus=trackFx_.Process(buffer,samplecount,hasInput,stepSamples);
    return muted_ ? false : fxStatus;

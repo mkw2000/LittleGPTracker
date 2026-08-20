@@ -79,8 +79,9 @@ TrackFx::TrackFx()
       echoSteps_(2), echoNonZeroSamples_(0), modulationMode_(0),
       modulationAmount_(0), modulationWetGain_(0), modulationPhase_(0),
       modulationPhaseIncrement_(0), modulationBaseQ16_(0),
-      modulationDepthQ16_(0), modulationFeedback_(0), reverbSend_(0),
-      reverbSendGain_(0), reverbTailFrames_(0) {
+      modulationDepthQ16_(0), modulationFeedback_(0),
+      modulationNonZeroSamples_(0), reverbSend_(0), reverbSendGain_(0),
+      reverbTailFrames_(0), reverbDirty_(false) {
     echo_.Clear();
     modulation_.Clear();
     for (int channel = 0; channel < 2; ++channel) {
@@ -125,6 +126,9 @@ bool TrackFx::Init(int sampleRate) {
     }
 
     initialized_ = true;
+    echoNonZeroSamples_ = 0;
+    modulationNonZeroSamples_ = 0;
+    reverbDirty_ = false;
     Reset();
     return true;
 }
@@ -147,13 +151,13 @@ void TrackFx::Reset() {
     echoFeedbackGain_ =
         fp_mul(ByteToGain(echoFeedback_), kEchoMaximumFeedback);
     echoSteps_ = 2;
-    if (echo_.buffer_)
+    if (echoNonZeroSamples_ > 0 && echo_.buffer_)
         SYS_MEMSET(echo_.buffer_, 0,
                    echo_.frameCapacity_ * 2 * sizeof(short));
     echo_.writeFrame_ = 0;
     echoNonZeroSamples_ = 0;
 
-    if (modulation_.buffer_)
+    if (modulationNonZeroSamples_ > 0 && modulation_.buffer_)
         SYS_MEMSET(modulation_.buffer_, 0,
                    modulation_.frameCapacity_ * 2 * sizeof(short));
     modulation_.writeFrame_ = 0;
@@ -161,22 +165,30 @@ void TrackFx::Reset() {
     modulationAmount_ = 0;
     modulationWetGain_ = 0;
     modulationPhase_ = 0;
+    modulationNonZeroSamples_ = 0;
 
-    for (int channel = 0; channel < 2; ++channel) {
-        for (int i = 0; i < 2; ++i) {
-            ReverbDelay &delay = comb_[channel][i];
+    if (reverbDirty_) {
+        for (int channel = 0; channel < 2; ++channel) {
+            for (int i = 0; i < 2; ++i) {
+                ReverbDelay &delay = comb_[channel][i];
+                if (delay.buffer_)
+                    SYS_MEMSET(delay.buffer_, 0,
+                               delay.length_ * sizeof(short));
+            }
+            ReverbDelay &delay = allpass_[channel];
             if (delay.buffer_)
                 SYS_MEMSET(delay.buffer_, 0, delay.length_ * sizeof(short));
-            delay.position_ = 0;
         }
-        ReverbDelay &delay = allpass_[channel];
-        if (delay.buffer_)
-            SYS_MEMSET(delay.buffer_, 0, delay.length_ * sizeof(short));
-        delay.position_ = 0;
+    }
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int i = 0; i < 2; ++i)
+            comb_[channel][i].position_ = 0;
+        allpass_[channel].position_ = 0;
     }
     reverbSend_ = 0;
     reverbSendGain_ = 0;
     reverbTailFrames_ = 0;
+    reverbDirty_ = false;
 }
 
 fixed TrackFx::ClampSample(long long value) {
@@ -243,10 +255,11 @@ void TrackFx::SetModulationMode(int mode, unsigned char amount) {
             modulationMode_ = 0;
             modulationAmount_ = 0;
             modulationWetGain_ = 0;
-            if (modulation_.buffer_)
+            if (modulationNonZeroSamples_ > 0 && modulation_.buffer_)
                 SYS_MEMSET(modulation_.buffer_, 0,
                            modulation_.frameCapacity_ * 2 * sizeof(short));
             modulation_.writeFrame_ = 0;
+            modulationNonZeroSamples_ = 0;
         }
         return;
     }
@@ -274,14 +287,8 @@ void TrackFx::SetModulationMode(int mode, unsigned char amount) {
     }
 }
 
-void TrackFx::ProcessEcho(fixed inputLeft, fixed inputRight,
-                          int stepSampleCount, fixed &left, fixed &right) {
-    int delayFrames = stepSampleCount * (int)echoSteps_;
-    if (delayFrames < 1)
-        delayFrames = 1;
-    if (delayFrames > echo_.frameCapacity_)
-        delayFrames = echo_.frameCapacity_;
-
+void TrackFx::ProcessEcho(fixed inputLeft, fixed inputRight, int delayFrames,
+                          fixed &left, fixed &right) {
     int readFrame = echo_.writeFrame_ - delayFrames;
     if (readFrame < 0)
         readFrame += echo_.frameCapacity_;
@@ -365,12 +372,24 @@ void TrackFx::ProcessModulation(fixed inputLeft, fixed inputRight, fixed &left,
     right = fp_mul(delayedRight, modulationWetGain_);
 
     int writeIndex = modulation_.writeFrame_ * 2;
-    modulation_.buffer_[writeIndex] =
+    short oldLeft = modulation_.buffer_[writeIndex];
+    short oldRight = modulation_.buffer_[writeIndex + 1];
+    if (oldLeft != 0)
+        --modulationNonZeroSamples_;
+    if (oldRight != 0)
+        --modulationNonZeroSamples_;
+    short nextLeft =
         ToShort(ClampSample((long long)inputLeft +
                             fp_mul(delayedLeft, modulationFeedback_)));
-    modulation_.buffer_[writeIndex + 1] =
+    short nextRight =
         ToShort(ClampSample((long long)inputRight +
                             fp_mul(delayedRight, modulationFeedback_)));
+    modulation_.buffer_[writeIndex] = nextLeft;
+    modulation_.buffer_[writeIndex + 1] = nextRight;
+    if (nextLeft != 0)
+        ++modulationNonZeroSamples_;
+    if (nextRight != 0)
+        ++modulationNonZeroSamples_;
     if (++modulation_.writeFrame_ == modulation_.frameCapacity_)
         modulation_.writeFrame_ = 0;
     modulationPhase_ += modulationPhaseIncrement_;
@@ -402,7 +421,10 @@ void TrackFx::ProcessReverb(fixed inputLeft, fixed inputRight, fixed &left,
     fixed sentLeft = fp_mul(inputLeft, reverbSendGain_);
     fixed sentRight = fp_mul(inputRight, reverbSendGain_);
     if (sentLeft != 0 || sentRight != 0)
+    {
         reverbTailFrames_ = sampleRate_ * kReverbTailSeconds;
+        reverbDirty_ = true;
+    }
     else if (reverbTailFrames_ > 0)
         --reverbTailFrames_;
 
@@ -425,10 +447,20 @@ bool TrackFx::Process(fixed *buffer, int frameCount, bool hasInput,
         return hasInput;
 
     bool echoActive = (echoSend_ != 0 && hasInput) || echoNonZeroSamples_ > 0;
-    bool modulationActive = modulationMode_ != 0 && modulationAmount_ != 0;
+    bool modulationActive = modulationMode_ != 0 &&
+                            (hasInput || modulationNonZeroSamples_ > 0);
     bool reverbActive = (reverbSend_ != 0 && hasInput) || reverbTailFrames_ > 0;
     if (!echoActive && !modulationActive && !reverbActive)
         return hasInput;
+
+    int echoDelayFrames = 1;
+    if (echoActive) {
+        echoDelayFrames = stepSampleCount * (int)echoSteps_;
+        if (echoDelayFrames < 1)
+            echoDelayFrames = 1;
+        if (echoDelayFrames > echo_.frameCapacity_)
+            echoDelayFrames = echo_.frameCapacity_;
+    }
 
     for (int frame = 0; frame < frameCount; ++frame) {
         int index = frame * 2;
@@ -440,7 +472,7 @@ bool TrackFx::Process(fixed *buffer, int frameCount, bool hasInput,
         if (echoActive) {
             fixed left = 0;
             fixed right = 0;
-            ProcessEcho(dryLeft, dryRight, stepSampleCount, left, right);
+            ProcessEcho(dryLeft, dryRight, echoDelayFrames, left, right);
             outputLeft += left;
             outputRight += right;
         }

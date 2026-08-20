@@ -23,4 +23,5 @@ private:
   virtual void AddLine(const char*);
   Path path_;
   bool limitReached_;
+  long size_;
 };

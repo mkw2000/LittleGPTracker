@@ -45,7 +45,7 @@ class TrackFx {
     static short ToShort(fixed value);
     static fixed ByteToGain(unsigned char amount);
 
-    void ProcessEcho(fixed inputLeft, fixed inputRight, int stepSampleCount,
+    void ProcessEcho(fixed inputLeft, fixed inputRight, int delayFrames,
                      fixed &left, fixed &right);
     void ProcessModulation(fixed inputLeft, fixed inputRight, fixed &left,
                            fixed &right);
@@ -77,12 +77,14 @@ class TrackFx {
     unsigned int modulationBaseQ16_;
     unsigned int modulationDepthQ16_;
     fixed modulationFeedback_;
+    int modulationNonZeroSamples_;
 
     ReverbDelay comb_[2][2];
     ReverbDelay allpass_[2];
     unsigned char reverbSend_;
     fixed reverbSendGain_;
     int reverbTailFrames_;
+    bool reverbDirty_;
 };
 
 #endif

@@ -30,6 +30,7 @@ private:
 	int tableRatio_ ;
 	unsigned int beatCount_ ;
 	float playSampleCount_ ;
+	int stepSampleCount_ ;
 	float tickSampleCount_ ;
 
 } ;

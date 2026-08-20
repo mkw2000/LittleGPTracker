@@ -24,6 +24,7 @@ void SyncMaster::SetTempo(int tempo) {
 	tempo_=tempo ;
 	int driverRate=Audio::GetInstance()->GetSampleRate() ;
     playSampleCount_=60.0f*driverRate*2.0f/tempo_/8.0f/float(AUDIO_SLICES_PER_STEP)  ;
+	stepSampleCount_=(int)(playSampleCount_*AUDIO_SLICES_PER_STEP+0.5f) ;
 	tickSampleCount_=60.0f*driverRate*2.0f/tempo_/8.0f/float(AUDIO_SLICES_PER_STEP)*tableRatio_  ;
 }  ;
 
@@ -61,7 +62,7 @@ float SyncMaster::GetPlaySampleCount() {
 // A phrase step is always six audio slices. Unlike table ticks, this ignores
 // the legacy table ratio so tempo-synced effects stay musical in old projects.
 int SyncMaster::GetStepSampleCount() {
-	return (int)(playSampleCount_ * AUDIO_SLICES_PER_STEP + 0.5f) ;
+	return stepSampleCount_ ;
 } ;
 
 // Returns the number of sample per tick

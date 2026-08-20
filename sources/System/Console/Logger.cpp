@@ -17,7 +17,7 @@ void StdOutLogger::AddLine(const char *line)
 // ----------------------------------------------
 
 FileLogger::FileLogger(const Path &path)
-:path_(path), limitReached_(false)
+:path_(path), limitReached_(false), size_(0)
 {
 }
 
@@ -28,6 +28,7 @@ FileLogger::~FileLogger()
 Result FileLogger::Init()
 {
   limitReached_ = false;
+  size_ = 0;
   FILE *file = fopen(path_.GetPath().c_str(), "w");
   if (!file)
   {
@@ -42,26 +43,22 @@ void FileLogger::AddLine(const char *line)
   if (!line || limitReached_)
     return;
 
-  FILE *file = fopen(path_.GetPath().c_str(), "a+");
+  FILE *file = fopen(path_.GetPath().c_str(), "ab");
   if (!file)
     return;
 
-  if (fseek(file, 0, SEEK_END) != 0) {
-    fclose(file);
-    return;
-  }
-
-  long size = ftell(file);
   long nextLineSize = (long)strlen(line) + 1;
-  if (size < 0 || size + nextLineSize > kMaximumLogSize) {
-    if (size >= 0 &&
-        size + (long)(sizeof(kLogLimitMessage) - 1) <= kMaximumLogSize)
+  if (size_ + nextLineSize > kMaximumLogSize) {
+    if (size_ + (long)(sizeof(kLogLimitMessage) - 1) <= kMaximumLogSize) {
       fwrite(kLogLimitMessage, 1, sizeof(kLogLimitMessage) - 1, file);
+      size_ += (long)(sizeof(kLogLimitMessage) - 1);
+    }
     fclose(file);
     limitReached_ = true;
     return;
   }
 
   fprintf(file, "%s\n", line);
+  size_ += nextLineSize;
   fclose(file);
 }
