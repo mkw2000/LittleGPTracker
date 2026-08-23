@@ -44,8 +44,10 @@ slices per step. It follows host musical position across variable block sizes,
 transport starts, seeks, and loop discontinuities without allocating.
 
 `plugin/src/core/PhraseState.*` provides the first lock-free state boundary.
-Each 16-row note/velocity/probability record is atomically readable by the audio
-thread and round-trips through host state.
+Each 16-row note/velocity/probability/two-command record is atomically readable
+by the audio thread and round-trips through versioned, backward-compatible host
+state. `CommandState.*` and `TablePlayback.*` add the custom checkout's 16-row,
+three-lane tables with independent positions and `HOP` counters.
 
 `plugin/src/core/SampleVoice.*` is an instance-owned, allocation-free extraction
 of the custom fork's pitched sample playback, including mono/stereo mapping,
@@ -57,8 +59,11 @@ so a host project does not silently depend on that source path remaining valid.
 The VST3 now proves the complete single-part host contract: real sample audio,
 incoming MIDI audition, outgoing MIDI sequencing, host transport timing,
 probability, parameters, portable state, multiple instances, and embedded UI.
-Phrase command cells, table playback, and custom effects are the next extraction
-layer over this same voice; no legacy service singleton is linked into the host.
+The current realtime command layer implements the sample-sequencing subset most
+central to table performance: `ARPG`, `VOLM`, `PTCH`, `PAN `, `PLOF`, `LPOF`,
+`RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`, and `STOP`. The remaining custom
+filters and track effects will be extracted behind the same command boundary;
+no legacy service singleton is linked into the host.
 
 ## Extraction rules
 

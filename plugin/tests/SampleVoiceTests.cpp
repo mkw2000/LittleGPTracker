@@ -270,6 +270,26 @@ void testRejectsInvalidConfiguration()
     CHECK(!voice.start(trigger));
 }
 
+void testRealtimePitchAndPositionCommands()
+{
+    const std::int16_t pcm[] = {1000, 2000, 3000, 4000};
+    piggy::audio::SampleVoice voice;
+    CHECK(voice.prepare(44100.0));
+    CHECK(voice.setSample({pcm, 4, 1, 44100.0, 60}));
+    auto trigger = hardLeftTrigger();
+    CHECK(voice.start(trigger));
+    CHECK_NEAR(voice.playbackRate(), 1.0, 1.0e-12);
+    CHECK(voice.setPitch(72));
+    CHECK_NEAR(voice.playbackRate(), 2.0, 1.0e-12);
+
+    voice.seekFrame(2.0);
+    CHECK_NEAR(voice.positionFrames(), 2.0, 1.0e-12);
+    voice.shiftPosition(3.0);
+    CHECK_NEAR(voice.positionFrames(), 1.0, 1.0e-12);
+    voice.shiftPosition(-2.0);
+    CHECK_NEAR(voice.positionFrames(), 3.0, 1.0e-12);
+}
+
 static_assert(noexcept(std::declval<piggy::audio::SampleVoice&>().process(
     nullptr, nullptr, 0)), "audio processing must remain noexcept");
 
@@ -283,6 +303,7 @@ int runSampleVoiceTests()
     testStereoMappingAndPanLaw();
     testReplaceAddAndInstanceIsolation();
     testRejectsInvalidConfiguration();
+    testRealtimePitchAndPositionCommands();
     return failures;
 }
 

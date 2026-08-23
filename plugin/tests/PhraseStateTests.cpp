@@ -18,9 +18,11 @@ int failures = 0;
 
 void testRoundTrip()
 {
-    const piggy::host::Phrase original = piggy::host::makeDefaultPhrase();
+    piggy::host::Phrase original = piggy::host::makeDefaultPhrase();
+    original[2].commands[0] = {'P', 'R', 'O', 'B', 0x0080};
+    original[2].commands[1] = {'T', 'A', 'B', 'L', 0x0003};
     const std::string encoded = piggy::host::encodePhrase(original);
-    CHECK(encoded.size() == 96);
+    CHECK(encoded.size() == 482);
 
     piggy::host::Phrase decoded;
     CHECK(piggy::host::decodePhrase(encoded, decoded));
@@ -28,6 +30,10 @@ void testRoundTrip()
         CHECK(decoded[index].note == original[index].note);
         CHECK(decoded[index].velocity == original[index].velocity);
         CHECK(decoded[index].probability == original[index].probability);
+        CHECK(decoded[index].commands[0].command ==
+              original[index].commands[0].command);
+        CHECK(decoded[index].commands[0].parameter ==
+              original[index].commands[0].parameter);
     }
 }
 
@@ -36,14 +42,15 @@ void testRejectsMalformedState()
     piggy::host::Phrase decoded = piggy::host::makeDefaultPhrase();
     CHECK(!piggy::host::decodePhrase("00", decoded));
 
-    std::string malformed(96, '0');
+    std::string malformed = piggy::host::encodePhrase(
+        piggy::host::makeDefaultPhrase());
     malformed[7] = 'Z';
     CHECK(!piggy::host::decodePhrase(malformed, decoded));
 
     std::string outOfRange = piggy::host::encodePhrase(
         piggy::host::makeDefaultPhrase());
-    outOfRange[0] = '8';
-    outOfRange[1] = '0';
+    outOfRange[2] = '8';
+    outOfRange[3] = '0';
     CHECK(!piggy::host::decodePhrase(outOfRange, decoded));
 }
 
@@ -54,12 +61,15 @@ void testAtomicPhraseStore()
     edited[3].note = 64;
     edited[3].velocity = 72;
     edited[3].probability = 100;
+    edited[3].commands[0] = {'P', 'L', 'O', 'F', 0x2080};
     phrase.store(edited);
 
     const piggy::host::PhraseRow row = phrase.row(3);
     CHECK(row.note == 64);
     CHECK(row.velocity == 72);
     CHECK(row.probability == 100);
+    CHECK(row.commands[0].is("PLOF"));
+    CHECK(row.commands[0].parameter == 0x2080);
     CHECK(phrase.storeEncoded(phrase.encode()));
 }
 

@@ -6,6 +6,11 @@ namespace piggy::host {
 namespace {
 
 constexpr char kHex[] = "0123456789ABCDEF";
+constexpr std::string_view kPhrasePrefix = "P2";
+constexpr std::size_t kLegacyRowCharacters = 6;
+constexpr std::size_t kCommandCharacters = 12;
+constexpr std::size_t kCurrentRowCharacters =
+    kLegacyRowCharacters + 2 * kCommandCharacters;
 
 int fromHex(char value) noexcept
 {
@@ -56,23 +61,33 @@ Phrase makeDefaultPhrase() noexcept
 
 std::string encodePhrase(const Phrase& phrase)
 {
-    std::string output;
-    output.reserve(kPhraseRows * 6);
+    std::string output(kPhrasePrefix);
+    output.reserve(kPhrasePrefix.size() +
+                   kPhraseRows * kCurrentRowCharacters);
     for (const PhraseRow& row : phrase) {
         appendByte(output, row.note);
         appendByte(output, row.velocity);
         appendByte(output, row.probability);
+        appendEncodedCommand(output, row.commands[0]);
+        appendEncodedCommand(output, row.commands[1]);
     }
     return output;
 }
 
 bool decodePhrase(std::string_view encoded, Phrase& phrase) noexcept
 {
-    if (encoded.size() != kPhraseRows * 6) return false;
+    const bool legacy = encoded.size() == kPhraseRows * kLegacyRowCharacters;
+    if (!legacy &&
+        (encoded.size() != kPhrasePrefix.size() +
+                           kPhraseRows * kCurrentRowCharacters ||
+         encoded.substr(0, kPhrasePrefix.size()) != kPhrasePrefix)) {
+        return false;
+    }
 
     Phrase decoded{};
     for (std::size_t index = 0; index < kPhraseRows; ++index) {
-        const std::size_t offset = index * 6;
+        const std::size_t offset = (legacy ? 0 : kPhrasePrefix.size()) +
+            index * (legacy ? kLegacyRowCharacters : kCurrentRowCharacters);
         if (!readByte(encoded, offset, decoded[index].note) ||
             !readByte(encoded, offset + 2, decoded[index].velocity) ||
             !readByte(encoded, offset + 4, decoded[index].probability)) {
@@ -81,6 +96,14 @@ bool decodePhrase(std::string_view encoded, Phrase& phrase) noexcept
         if ((decoded[index].note != kNoNote && decoded[index].note > 127) ||
             decoded[index].velocity > 127)
             return false;
+        if (!legacy &&
+            (!decodeCommand(encoded, offset + kLegacyRowCharacters,
+                            decoded[index].commands[0]) ||
+             !decodeCommand(encoded, offset + kLegacyRowCharacters +
+                            kCommandCharacters,
+                            decoded[index].commands[1]))) {
+            return false;
+        }
     }
     phrase = decoded;
     return true;
@@ -110,7 +133,12 @@ PhraseRow AtomicPhrase::unpack(std::uint32_t value) noexcept
 PhraseRow AtomicPhrase::row(std::size_t index) const noexcept
 {
     if (index >= kPhraseRows) return PhraseRow{};
-    return unpack(rows_[index].load(std::memory_order_acquire));
+    PhraseRow row = unpack(rows_[index].load(std::memory_order_acquire));
+    row.commands[0] = AtomicTable::unpackForPhrase(
+        commands_[index][0].load(std::memory_order_acquire));
+    row.commands[1] = AtomicTable::unpackForPhrase(
+        commands_[index][1].load(std::memory_order_acquire));
+    return row;
 }
 
 Phrase AtomicPhrase::snapshot() const noexcept
@@ -123,8 +151,15 @@ Phrase AtomicPhrase::snapshot() const noexcept
 
 void AtomicPhrase::store(const Phrase& phrase) noexcept
 {
-    for (std::size_t index = 0; index < kPhraseRows; ++index)
+    for (std::size_t index = 0; index < kPhraseRows; ++index) {
         rows_[index].store(pack(phrase[index]), std::memory_order_release);
+        commands_[index][0].store(
+            AtomicTable::packForPhrase(phrase[index].commands[0]),
+            std::memory_order_release);
+        commands_[index][1].store(
+            AtomicTable::packForPhrase(phrase[index].commands[1]),
+            std::memory_order_release);
+    }
 }
 
 bool AtomicPhrase::storeEncoded(std::string_view encoded) noexcept

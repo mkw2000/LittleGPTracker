@@ -122,20 +122,8 @@ bool SampleVoice::start(const SampleVoiceTrigger& trigger) noexcept
         }
     }
 
-    const int effectiveRoot =
-        (trigger.instrumentRootNote - 60) + sample_.rootNote;
-    int noteOffset = static_cast<int>(trigger.midiNote) - effectiveRoot;
-    while (noteOffset > 127)
-        noteOffset -= 12;
-
-    const double fineTune =
-        static_cast<double>(static_cast<int>(trigger.fineTune) - 0x7f) /
-        128.0;
-    const double noteRatio =
-        std::exp2((static_cast<double>(noteOffset) + fineTune) / 12.0);
-    playbackRate_ = (sample_.sampleRate / outputSampleRate_) * noteRatio;
-    if (!std::isfinite(playbackRate_) || playbackRate_ <= 0.0) {
-        playbackRate_ = 0.0;
+    if (!updatePlaybackRate(trigger.midiNote, trigger.instrumentRootNote,
+                            trigger.fineTune)) {
         return false;
     }
 
@@ -165,6 +153,51 @@ void SampleVoice::setPan(std::uint8_t pan) noexcept
 {
     pan_ = pan;
     updateGains();
+}
+
+bool SampleVoice::setPitch(std::uint8_t midiNote, int instrumentRootNote,
+                           std::uint8_t fineTune) noexcept
+{
+    if (!prepared_ || !sample_.valid()) return false;
+    return updatePlaybackRate(midiNote, instrumentRootNote, fineTune);
+}
+
+void SampleVoice::seekFrame(double frame) noexcept
+{
+    if (!sample_.valid() || !std::isfinite(frame)) return;
+    position_ = std::max(0.0, std::min(
+        frame, static_cast<double>(sample_.frameCount - 1)));
+}
+
+void SampleVoice::shiftPosition(double frames) noexcept
+{
+    if (!sample_.valid() || !std::isfinite(frames)) return;
+    double shifted = std::fmod(
+        position_ + frames, static_cast<double>(sample_.frameCount));
+    if (shifted < 0.0) shifted += sample_.frameCount;
+    position_ = shifted;
+}
+
+bool SampleVoice::updatePlaybackRate(std::uint8_t midiNote,
+                                     int instrumentRootNote,
+                                     std::uint8_t fineTune) noexcept
+{
+    const int effectiveRoot =
+        (instrumentRootNote - 60) + sample_.rootNote;
+    int noteOffset = static_cast<int>(midiNote) - effectiveRoot;
+    while (noteOffset > 127) noteOffset -= 12;
+
+    const double fine =
+        static_cast<double>(static_cast<int>(fineTune) - 0x7f) / 128.0;
+    const double noteRatio =
+        std::exp2((static_cast<double>(noteOffset) + fine) / 12.0);
+    const double rate = (sample_.sampleRate / outputSampleRate_) * noteRatio;
+    if (!std::isfinite(rate) || rate <= 0.0) {
+        playbackRate_ = 0.0;
+        return false;
+    }
+    playbackRate_ = rate;
+    return true;
 }
 
 void SampleVoice::updateGains() noexcept

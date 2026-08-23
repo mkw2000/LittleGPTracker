@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/CommandState.hpp"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -15,6 +17,7 @@ struct PhraseRow {
     std::uint8_t note = kNoNote;
     std::uint8_t velocity = 100;
     std::uint8_t probability = 0xFF;
+    std::array<CommandCell, 2> commands{};
 };
 
 using Phrase = std::array<PhraseRow, kPhraseRows>;
@@ -40,6 +43,8 @@ private:
     static PhraseRow unpack(std::uint32_t value) noexcept;
 
     std::array<std::atomic<std::uint32_t>, kPhraseRows> rows_;
+    std::array<std::array<std::atomic<std::uint64_t>, 2>,
+               kPhraseRows> commands_;
 };
 
 } // namespace piggy::host

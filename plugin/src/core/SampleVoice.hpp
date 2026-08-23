@@ -87,6 +87,10 @@ public:
 
     void setVolume(std::uint8_t volume) noexcept;
     void setPan(std::uint8_t pan) noexcept;
+    bool setPitch(std::uint8_t midiNote, int instrumentRootNote = 60,
+                  std::uint8_t fineTune = 0x7f) noexcept;
+    void seekFrame(double frame) noexcept;
+    void shiftPosition(double frames) noexcept;
 
     // Renders to non-interleaved stereo host buffers. In replace mode the full
     // destination is cleared first, including any tail after a one-shot ends.
@@ -102,9 +106,15 @@ public:
     double positionFrames() const noexcept { return position_; }
     double playbackRate() const noexcept { return playbackRate_; }
     double outputSampleRate() const noexcept { return outputSampleRate_; }
+    std::uint32_t sampleFrameCount() const noexcept
+    {
+        return sample_.frameCount;
+    }
 
 private:
     bool normalizePositionForRead() noexcept;
+    bool updatePlaybackRate(std::uint8_t midiNote, int instrumentRootNote,
+                            std::uint8_t fineTune) noexcept;
     float read(std::uint32_t channel) const noexcept;
     void updateGains() noexcept;
 

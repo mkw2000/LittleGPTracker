@@ -31,6 +31,9 @@ enum PiggyParameterId {
     kPiggyParameterTranspose,
     kPiggyParameterLevel,
     kPiggyParameterPlayhead,
+    kPiggyParameterTableLane1,
+    kPiggyParameterTableLane2,
+    kPiggyParameterTableLane3,
     kPiggyParameterCount
 };
 
@@ -43,11 +46,13 @@ enum PiggyOutputMode {
 #define PIGGY_STATE_PHRASE "phrase"
 #define PIGGY_STATE_SAMPLE_PATH "sample_path"
 #define PIGGY_STATE_SAMPLE_BLOB "sample_blob"
+#define PIGGY_STATE_TABLE "table"
 
 enum PiggyStateId {
     kPiggyStatePhrase = 0,
     kPiggyStateSamplePath,
     kPiggyStateSampleBlob,
+    kPiggyStateTable,
     kPiggyStateCount
 };
 

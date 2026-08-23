@@ -27,8 +27,9 @@ The current single-part workflow is:
 1. Add **Piggy** as a VST3 instrument.
 2. Open its editor and click **[L] LOAD WAV** (or press `L`).
 3. Start Live's transport to run the 16-row phrase in host sync.
-4. Use Up/Down to select a row, Left/Right to edit pitch, `A`/Enter/Space to
-   toggle the note, and `S`/Delete to clear it.
+4. Use Up/Down to select a row, Tab to select a field, Left/Right to edit,
+   `A`/Enter/Space to activate, `C` to cycle commands, and `S`/Delete to clear.
+   Press `T` to switch between the Phrase and three-lane Table pages.
 5. Send MIDI notes to Piggy for immediate sample audition and phrase
    transposition. Route Piggy's MIDI output to another Live instrument when a
    MIDI-only or hybrid sequencer part is desired.
@@ -36,3 +37,8 @@ The current single-part workflow is:
 Supported assets are mono or stereo RIFF/WAVE files containing 8/16/24/32-bit
 integer PCM or 32-bit float PCM. The selected WAV is embedded into VST3 state
 for portable Live Set recall; individual files are capped at 256 MiB.
+
+The editable performance-command set is `ARPG`, `VOLM`, `PTCH`, `PAN `,
+`PLOF`, `LPOF`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`, and `STOP`.
+Parameters are four hexadecimal digits, matching Piggy. The table advances at
+Piggy's six internal slices per phrase step and each lane keeps its own cursor.
