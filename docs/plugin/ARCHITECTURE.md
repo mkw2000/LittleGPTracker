@@ -1,0 +1,89 @@
+# Piggy plugin architecture
+
+Piggy is a Redux-like instrument built from this repository's custom
+LittleGPTracker fork. The current checkout, including its manual slicing,
+master resampling, `PROB`, reverse playback, realtime `TrackFx`, native reverb,
+mixer, and PSP-oriented workflow, is the behavioral source of truth. Upstream
+stable LittleGPTracker is not the implementation base.
+
+## Product boundary
+
+The primary product is a VST3 instrument. A default instance behaves as one
+host-triggerable Piggy part: phrases, chains, tables, samples, and outgoing
+MIDI live inside the instrument while the DAW supplies arrangement, mixing,
+automation, and effects. Full eight-track project mode and an Ableton transfer
+Extension are later layers over the same engine.
+
+The runtime is split into three layers:
+
+1. `PiggyEngine`: instance-owned, deterministic, preallocated sequencing and
+   fixed-point DSP. It performs no filesystem, UI, device MIDI, logging, heap
+   allocation, or locking during `process`.
+2. Host adapters: VST3 first, then the existing macOS/PSP audio applications.
+   Adapters translate transport, audio buses, MIDI events, state, and input.
+3. Off-thread services: `.lgptsav` codec, sample loading, preset packaging,
+   resample writing, and Ableton transfer operations.
+
+The intended shared API is:
+
+```cpp
+prepare(sampleRate, maxBlockFrames);
+setProject(ProjectSnapshot);
+start(StartRequest, TransportState);
+stop();
+process(frames, TransportState, AudioBuses, MidiEventSink);
+enqueue(EditCommand);
+readPlaybackSnapshot();
+```
+
+## Current single-part implementation
+
+`plugin/src/core/HostTransport.*` converts arbitrary host buffers into the
+custom engine cadence: four phrase steps per quarter note and six table/audio
+slices per step. It follows host musical position across variable block sizes,
+transport starts, seeks, and loop discontinuities without allocating.
+
+`plugin/src/core/PhraseState.*` provides the first lock-free state boundary.
+Each 16-row note/velocity/probability record is atomically readable by the audio
+thread and round-trips through host state.
+
+`plugin/src/core/SampleVoice.*` is an instance-owned, allocation-free extraction
+of the custom fork's pitched sample playback, including mono/stereo mapping,
+interpolation, Piggy's byte-domain volume/pan law, forward and reverse regions,
+looping, and ping-pong playback. `WavSample.*` performs off-thread WAV decoding.
+The VST3 stores both the selected path and an embedded copy of the original WAV
+so a host project does not silently depend on that source path remaining valid.
+
+The VST3 now proves the complete single-part host contract: real sample audio,
+incoming MIDI audition, outgoing MIDI sequencing, host transport timing,
+probability, parameters, portable state, multiple instances, and embedded UI.
+Phrase command cells, table playback, and custom effects are the next extraction
+layer over this same voice; no legacy service singleton is linked into the host.
+
+## Extraction rules
+
+- Preserve `.lgptsav` compatibility and all custom project fields.
+- Move playback coordinates out of UI `ViewData` into explicit engine state.
+- Replace process-global `Player`, `SyncMaster`, mixer, groove, tables, sample
+  pool, filters, feedback, and MIDI queues with instance-owned runtime objects.
+- Preserve Piggy's sequence-before-render ordering at each internal slice.
+- Preallocate mixer scratch, delay/reverb storage, voices, and MIDI queues in
+  `prepare`.
+- Compile immutable sample/project snapshots off the audio thread and swap them
+  at safe boundaries.
+- Give probability an explicit deterministic seed so realtime playback and
+  offline bounce can match.
+- Keep the existing macOS and PSP applications using the shared engine; do not
+  fork behavior into a plugin-only rewrite.
+
+## Verification gates
+
+- Host-core tests at 44.1, 48, and 96 kHz and block sizes
+  `1/17/64/127/512/1024`.
+- Golden renders for phrases, chains, tables, groove, probability, slicing,
+  reverse, filters, `TrackFx`, and mixer routing.
+- Two or more simultaneous plugin instances with independent state.
+- VST3 MIDI events verified with frame offsets in Ableton Live.
+- Live Set close/reopen restores phrase/project and portable samples.
+- Existing macOS and PSP builds stay green throughout extraction.
+- Full-project mode exposes the master plus eight post-track-FX outputs.

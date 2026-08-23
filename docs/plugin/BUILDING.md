@@ -1,0 +1,38 @@
+# Building Piggy VST3
+
+Piggy builds from this repository's custom checkout and the pinned DPF
+submodule. It does not fetch or substitute upstream LittleGPTracker sources.
+
+```sh
+git submodule update --init --recursive
+cmake -S . -B build/plugin -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build/plugin -j4
+ctest --test-dir build/plugin --output-on-failure
+```
+
+The signed local bundle is produced at:
+
+```text
+build/plugin/bin/Piggy.vst3
+```
+
+On macOS, install it for all users at:
+
+```text
+/Library/Audio/Plug-Ins/VST3/Piggy.vst3
+```
+
+The current single-part workflow is:
+
+1. Add **Piggy** as a VST3 instrument.
+2. Open its editor and click **[L] LOAD WAV** (or press `L`).
+3. Start Live's transport to run the 16-row phrase in host sync.
+4. Use Up/Down to select a row, Left/Right to edit pitch, `A`/Enter/Space to
+   toggle the note, and `S`/Delete to clear it.
+5. Send MIDI notes to Piggy for immediate sample audition and phrase
+   transposition. Route Piggy's MIDI output to another Live instrument when a
+   MIDI-only or hybrid sequencer part is desired.
+
+Supported assets are mono or stereo RIFF/WAVE files containing 8/16/24/32-bit
+integer PCM or 32-bit float PCM. The selected WAV is embedded into VST3 state
+for portable Live Set recall; individual files are capped at 256 MiB.

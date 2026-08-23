@@ -1,0 +1,53 @@
+set(PIGGY_HOST_CORE_SOURCES
+    src/core/HostTransport.cpp
+    src/core/PhraseState.cpp
+    src/core/SampleVoice.cpp
+    src/core/WavSample.cpp
+    src/project/ProjectSnapshot.cpp)
+
+add_library(piggy_host_core STATIC ${PIGGY_HOST_CORE_SOURCES})
+target_include_directories(piggy_host_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_features(piggy_host_core PUBLIC cxx_std_17)
+
+if(PIGGY_BUILD_PLUGIN)
+    dpf_add_plugin(Piggy
+        TARGETS vst3
+        USE_FILE_BROWSER
+        FILES_DSP
+            src/PiggyPlugin.cpp
+        FILES_UI
+            src/PiggyUI.cpp)
+
+    target_include_directories(Piggy PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_SOURCE_DIR}/sources")
+    target_link_libraries(Piggy PUBLIC piggy_host_core)
+
+    if(APPLE)
+        # DPF's generic bundle metadata carries DPF's identifier. Replace it
+        # with Piggy's stable identity before signing so host recall never
+        # depends on framework defaults.
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/Piggy-Info.plist"
+            "${PROJECT_BINARY_DIR}/bin/Piggy.vst3/Contents/Info.plist"
+            COPYONLY)
+        add_custom_target(Piggy-vst3-sign ALL
+            COMMAND codesign --force --deep --sign - --timestamp=none
+                "${PROJECT_BINARY_DIR}/bin/Piggy.vst3"
+            DEPENDS Piggy-vst3
+            COMMENT "Ad-hoc signing Piggy.vst3 for local host validation")
+    endif()
+endif()
+
+if(PIGGY_BUILD_TESTS)
+    add_executable(piggy_host_core_tests
+        tests/HostTransportTests.cpp
+        tests/PhraseStateTests.cpp
+        tests/ProjectSnapshotTests.cpp
+        tests/SampleVoiceTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/WavSampleTests.cpp)
+    target_link_libraries(piggy_host_core_tests PRIVATE piggy_host_core)
+    target_compile_features(piggy_host_core_tests PRIVATE cxx_std_17)
+
+    add_test(NAME piggy_host_core_tests COMMAND piggy_host_core_tests)
+endif()
