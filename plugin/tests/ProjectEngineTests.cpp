@@ -125,6 +125,22 @@ void testRuntimeSwapResetsLanes()
     CHECK(!engine.active());
 }
 
+void testSameRowMidiVelocityAppliesBeforeNoteOn()
+{
+    const auto runtime = makeRuntime();
+    auto& row = runtime->snapshot->phrases[2][0];
+    row.commands[0] = {
+        piggy::project::CommandCode('M', 'V', 'E', 'L'), 200};
+    piggy::audio::ProjectEngine engine;
+    CHECK(engine.prepare(48000.0, 64));
+    engine.setRuntime(runtime.get());
+    const auto tick = engine.processSlice(0);
+    CHECK(tick.midiCount == 2);
+    CHECK(tick.midi[0].status == 0xB3);
+    CHECK(tick.midi[1].status == 0x93);
+    CHECK(tick.midi[1].data2 == 100);
+}
+
 void testPortableProjectAssetPackage()
 {
     const auto runtime = makeRuntime();
@@ -155,6 +171,7 @@ int runProjectEngineTests()
 {
     testEightLaneAudioAndMidi();
     testRuntimeSwapResetsLanes();
+    testSameRowMidiVelocityAppliesBeforeNoteOn();
     testPortableProjectAssetPackage();
     return failures;
 }

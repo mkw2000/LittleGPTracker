@@ -220,6 +220,30 @@ void ProjectSequencer::emitCurrentRow(std::size_t track,
     const PhraseRow& row =
         project_->phrases[position.phrase][position.phraseRow];
 
+    const int delay = delaySlices(row);
+    ProjectEvent note;
+    bool emitNote = row.note != kEmptyReference && passesProbability(row);
+    if (emitNote) {
+        const bool newInstrument = row.instrument != kEmptyReference &&
+            row.instrument < kInstrumentCount;
+        if (newInstrument) position.lastInstrument = row.instrument;
+        const int transposed = static_cast<std::uint8_t>(
+            row.note +
+            project_->chains[position.chain][position.chainRow].transpose +
+            project_->settings.transpose);
+        emitNote = transposed < 128;
+        if (emitNote) {
+            note.type = ProjectEventType::NoteOn;
+            note.track = static_cast<std::uint8_t>(track);
+            note.note = static_cast<std::uint8_t>(transposed);
+            note.instrument = position.lastInstrument;
+            note.newInstrument = newInstrument;
+            // The legacy player starts an undelayed instrument before it
+            // applies the row's commands. This matters for VOLM/MVEL and FX.
+            if (delay == 0) output.push(note);
+        }
+    }
+
     for (const CommandCell& command : row.commands) {
         if (command.command == kNoCommand) continue;
         ProjectEvent event;
@@ -230,26 +254,7 @@ void ProjectSequencer::emitCurrentRow(std::size_t track,
         applySequencerCommand(track, command, output);
     }
 
-    if (row.note == kEmptyReference || !passesProbability(row)) return;
-    const bool newInstrument = row.instrument != kEmptyReference &&
-        row.instrument < kInstrumentCount;
-    if (newInstrument) position.lastInstrument = row.instrument;
-    const std::uint8_t instrument = position.lastInstrument;
-
-    const int transposed = static_cast<std::uint8_t>(
-        row.note + project_->chains[position.chain][position.chainRow].transpose +
-        project_->settings.transpose);
-    if (transposed >= 128) return;
-
-    ProjectEvent note;
-    note.type = ProjectEventType::NoteOn;
-    note.track = static_cast<std::uint8_t>(track);
-    note.note = static_cast<std::uint8_t>(transposed);
-    note.instrument = instrument;
-    note.newInstrument = newInstrument;
-    const int delay = delaySlices(row);
-    if (delay == 0) output.push(note);
-    else {
+    if (emitNote && delay != 0) {
         pendingNotes_[track].active = true;
         pendingNotes_[track].remainingSlices = static_cast<std::uint8_t>(delay);
         pendingNotes_[track].event = note;

@@ -60,6 +60,7 @@ private:
         int midiNote = -1;
         int midiRemaining = -1;
         std::uint8_t midiVelocity = 127;
+        bool midiNotePending = false;
         unsigned killTicks = 0;
         std::uint8_t retriggerInterval = 0;
         std::uint8_t retriggerCounter = 0;
@@ -78,6 +79,9 @@ private:
                         ProjectEngineTick& output) noexcept;
     void processTable(std::size_t track,
                       ProjectEngineTick& output) noexcept;
+    void flushMidi(std::size_t track, ProjectEngineTick& output) noexcept;
+    void advanceMidiLifetime(std::size_t track,
+                             ProjectEngineTick& output) noexcept;
     void stopMidi(std::size_t track, ProjectEngineTick& output) noexcept;
     static int signedByte(std::uint8_t value) noexcept;
 

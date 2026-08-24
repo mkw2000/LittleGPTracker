@@ -55,6 +55,7 @@ void ProjectEngine::reset() noexcept
         lane.midiNote = -1;
         lane.midiRemaining = -1;
         lane.midiVelocity = 127;
+        lane.midiNotePending = false;
         lane.killTicks = 0;
         lane.retriggerInterval = 0;
         lane.retriggerCounter = 0;
@@ -89,11 +90,14 @@ void ProjectEngine::stopMidi(std::size_t track,
 {
     Lane& lane = lanes_[track];
     if (lane.midiNote < 0 || lane.instrument < 0 || runtime_ == nullptr) return;
-    const auto& midi = runtime_->snapshot->instruments[lane.instrument].midi;
-    output.pushMidi({static_cast<std::uint8_t>(0x80 | (midi.channel & 0x0F)),
-                     static_cast<std::uint8_t>(lane.midiNote), 0});
+    if (!lane.midiNotePending) {
+        const auto& midi = runtime_->snapshot->instruments[lane.instrument].midi;
+        output.pushMidi({static_cast<std::uint8_t>(0x80 | (midi.channel & 0x0F)),
+                         static_cast<std::uint8_t>(lane.midiNote), 0});
+    }
     lane.midiNote = -1;
     lane.midiRemaining = -1;
+    lane.midiNotePending = false;
 }
 
 void ProjectEngine::startNote(std::size_t track,
@@ -114,11 +118,10 @@ void ProjectEngine::startNote(std::size_t track,
             std::clamp(midi.volume / 2, 0, 127));
         output.pushMidi({static_cast<std::uint8_t>(0xB0 | (midi.channel & 0x0F)),
                          7, lane.midiVelocity});
-        output.pushMidi({static_cast<std::uint8_t>(0x90 | (midi.channel & 0x0F)),
-                         event.note, lane.midiVelocity});
         lane.midiNote = event.note;
         lane.midiRemaining = midi.noteLengthTicks == 0
             ? -1 : midi.noteLengthTicks;
+        lane.midiNotePending = true;
         lane.voice.stop();
         lane.table = midi.table;
     } else if (instrument.kind == piggy::project::InstrumentKind::Sample) {
@@ -295,6 +298,25 @@ void ProjectEngine::processTable(std::size_t track,
         lane.voice.stop();
         stopMidi(track, output);
     }
+}
+
+void ProjectEngine::flushMidi(std::size_t track,
+                              ProjectEngineTick& output) noexcept
+{
+    Lane& lane = lanes_[track];
+    if (!lane.midiNotePending || lane.midiNote < 0 || lane.instrument < 0 ||
+        runtime_ == nullptr) return;
+    const auto& midi = runtime_->snapshot->instruments[lane.instrument].midi;
+    output.pushMidi({static_cast<std::uint8_t>(0x90 | (midi.channel & 0x0F)),
+                     static_cast<std::uint8_t>(lane.midiNote),
+                     lane.midiVelocity});
+    lane.midiNotePending = false;
+}
+
+void ProjectEngine::advanceMidiLifetime(
+    std::size_t track, ProjectEngineTick& output) noexcept
+{
+    Lane& lane = lanes_[track];
     if (lane.midiRemaining > 0 && --lane.midiRemaining == 0)
         stopMidi(track, output);
 }
@@ -317,6 +339,12 @@ ProjectEngineTick ProjectEngine::processSlice(
     for (std::size_t track = 0;
          track < piggy::project::kSongTrackCount; ++track)
         processTable(track, output);
+    for (std::size_t track = 0;
+         track < piggy::project::kSongTrackCount; ++track)
+        flushMidi(track, output);
+    for (std::size_t track = 0;
+         track < piggy::project::kSongTrackCount; ++track)
+        advanceMidiLifetime(track, output);
     if (output.songStopped) {
         for (std::size_t track = 0;
              track < piggy::project::kSongTrackCount; ++track) {

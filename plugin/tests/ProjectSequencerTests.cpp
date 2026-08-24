@@ -133,6 +133,19 @@ void testStopAndDiscontinuity()
     CHECK(sequencer.position(0).phraseRow == 0);
 }
 
+void testUndelayedNotePrecedesItsCommands()
+{
+    auto project = makeProject();
+    project.phrases[7][0].commands[0] = {
+        piggy::project::CommandCode('M', 'V', 'E', 'L'), 200};
+    piggy::project::ProjectSequencer sequencer;
+    sequencer.setProject(&project);
+    const auto output = sequencer.processSlice(0);
+    CHECK(output.eventCount >= 2);
+    CHECK(output.events[0].type == piggy::project::ProjectEventType::NoteOn);
+    CHECK(output.events[1].type == piggy::project::ProjectEventType::Command);
+}
+
 } // namespace
 
 int runProjectSequencerTests()
@@ -141,5 +154,6 @@ int runProjectSequencerTests()
     testGrooveProbabilityAndDelay();
     testHopAndSongLoop();
     testStopAndDiscontinuity();
+    testUndelayedNotePrecedesItsCommands();
     return failures;
 }
