@@ -34,7 +34,9 @@ the full-fidelity project/sampler runtime.
 
 ## Local setup
 
-The SDK itself remains local and uncommitted:
+The SDK itself remains local and uncommitted. Setup extracts the supplied ZIP
+into ignored package tarballs under `vendor/`; after that conversion, the
+original ZIP is not required for normal local builds:
 
 ```sh
 cd extensions/piggy-bridge

@@ -14,9 +14,40 @@ This build is derivative of the work of the original author `m-.-n`
 aka [Marc Nostromo](https://github.com/Mdashdotdashn/LittleGPTracker).
 The original work and releasing the source code has laid the foundation for everything in this repo.
 
-All implemented features have been tested not to break old
-projects but make sure to backup your old cherished work
-just to be safe &#9829;
+The fork is designed to remain backward-compatible with old projects, but
+please keep backups of cherished work. Automated builds and tests do not replace
+the real-device checks called out in the fork documentation. &#9829;
+
+This is the `mkw2000` fork. Its current development branch is
+`codex/piggy-vst3`, based on the custom handheld/stability work in
+`codex/littlegptracker-stability-reverb`. The custom checkout—not upstream
+stable Piggy—is also the source of truth for the included VST3 and Ableton
+Extension.
+
+### Fork highlights
+
+- **Handheld sampling:** persistent manual slice markers, waveform editing,
+  transient auto-slicing, slice audition/extraction, and master-output
+  resampling directly into a numbered project WAV.
+- **Expanded sequencing:** per-row `PROB`, delayed/retriggered notes, custom
+  tables, and MIDI command handling while retaining a backward-compatible
+  project schema and joypad-first workflow.
+- **Realtime and rendered effects:** tempo-aware echo, chorus, flanger, room
+  reverb, filtering, crusher and feedback processing, plus non-destructive
+  native reverb rendering without an FFmpeg subprocess.
+- **PSP-focused hardening:** safer suspend/resume, bounded/rotated logs, safer
+  project and sample import, faster Memory Stick browsing/preview I/O, reduced
+  mixer allocation, and a complete PSP `SELECT` event path for slice preview.
+- **Modern macOS support:** native arm64 SDL2 build, dynamic 4:3 scaling,
+  fullscreen behavior, and controller input through Piggy's normal mapping
+  path.
+- **Piggy for Ableton:** a Redux-style VST3 with editable parts, full
+  eight-track project playback, nine stereo outputs, portable embedded
+  samples, MIDI output, native Piggy tracker controls, and a two-way Ableton
+  Extension.
+
+The detailed inventory, compatibility notes, validation, and remaining
+hardware checks live in [LittleGPTrackerFork.md](docs/LittleGPTrackerFork.md).
 
 ## Releases
 
@@ -24,12 +55,14 @@ just to be safe &#9829;
 
 Latest releases from this fork here:
 
-- [Releases](https://github.com/djdiskmachine/LittleGPTracker/releases)
+- [mkw2000/LittleGPTracker releases](https://github.com/mkw2000/LittleGPTracker/releases)
+- Local Piggy VST3/Extension packages are produced under `build/release/`.
 
 
 ## Documentation
 
-All the relevant documentation can be found in [Docs](docs) directory.
+All the relevant documentation is organized in the
+[documentation index](docs/README.md).
 
 Recommended reading to get you started:
 
@@ -43,6 +76,17 @@ Recommended reading to get you started:
 This fork also contains a Redux-style Piggy VST3 and an Ableton Extension
 companion built from this checkout's custom sequencer, tables, slicing,
 probability, effects, mixer, and project format—not upstream stable Piggy.
+
+The VST3 can run as an editable single part, import the first arranged lane
+from a Piggy project, or play a complete eight-track project. Its main stereo
+mix and eight post-track-FX stems can be routed separately in Live. Editable
+parts can emit MIDI to another Live instrument, and samples are embedded in
+plug-in state for portable Set recall.
+
+The Piggy Bridge Extension imports Piggy arrangements as editable Live MIDI,
+exports a Live MIDI clip as a Piggy project, and commits selected Piggy lanes
+to pre-FX audio tracks. Ableton Extensions SDK beta.1 cannot insert a
+third-party VST automatically, so adding Piggy VST3 remains a manual step.
 
 - [Build and usage guide](docs/plugin/BUILDING.md)
 - [Piggy VST3 quick start and regular-Piggy screen map](docs/plugin/QUICKSTART.md)

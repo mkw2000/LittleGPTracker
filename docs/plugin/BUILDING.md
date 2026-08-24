@@ -55,10 +55,15 @@ The editable part workflow is:
    (or press `P`) for read-only, full eight-track playback, or **[L] LOAD WAV**
    (or press `L`) to start a fresh sampler part.
 3. Start Live's transport to run the 16-row phrase in host sync.
-4. Use Up/Down to select a row, Tab to select a field, Left/Right to edit,
-   `A`/Enter/Space to activate, `C` to cycle commands, and `S`/Delete to clear.
-   Press `T` to switch among Phrase, Chain, Table, Sample, Effects, Slices, and
-   Performance pages. `[`/`]` select the current 16-slot bank entry.
+4. Use the arrow keys to navigate rows and logical fields. Hold `A` plus
+   Left/Right for fine edits and `A` plus Up/Down for coarse edits. On a
+   four-digit parameter, `A` plus Left/Right moves Piggy's internal digit caret
+   and `A` plus Up/Down edits that digit. Tap `A` for Piggy's paste-last/action
+   behavior; Enter/Space activate immediately, `C` cycles commands, and
+   `S`/Delete clears. Press `T` to switch among Phrase, Chain, Table, Sample,
+   Effects, Slices, MIDI, and Performance pages. `[`/`]` select the current
+   16-slot bank entry. Gamepad uses the same D-pad/A-modifier model; B clears,
+   X changes page, Y cycles commands, and the shoulders change bank slots.
 5. In Phrase or Chain launcher mode, MIDI notes from the configurable trigger
    base launch slots 0-F with velocity, transpose, gate/latch/one-shot, and
    slice/step/beat/bar quantization. Follow mode auditions and transposes the

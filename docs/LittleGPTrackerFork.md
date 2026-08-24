@@ -1,17 +1,22 @@
 # LittleGPTracker fork work
 
-This branch is the durable home for the LittleGPTracker work that was previously split between a local commit and an uncommitted working tree.
+This repository is the durable home for the custom LittleGPTracker/Piggy work,
+including the handheld application changes and the Piggy VST3/Ableton bridge
+derived from them.
 
 ## Branch identity
 
-- Branch: `codex/littlegptracker-stability-reverb`
+- Current integration branch: `codex/piggy-vst3`
+- Handheld feature baseline: `codex/littlegptracker-stability-reverb`
 - Base: upstream `master` at `877cd7a`
 - Existing local baseline retained: `f861237` (`Fix PSP stability and project persistence`)
 - Personal fork: `mkw2000/LittleGPTracker`
 - Source fork remote: `djdiskmachine/LittleGPTracker` (`djdiskmachine`)
 - Original project remote: `Mdashdotdashn/LittleGPTracker` (`upstream`)
 
-The existing baseline commit is kept intact. Follow-up work is grouped by behavior so each commit can be reviewed, reverted, or cherry-picked independently.
+The existing baseline and handheld commits are kept intact. Plug-in and
+Extension work is layered on top in focused commits so each behavior can be
+reviewed, reverted, or cherry-picked independently.
 
 ## Included work
 
@@ -63,6 +68,67 @@ The existing baseline commit is kept intact. Follow-up work is grouped by behavi
 - Reuses mixer iterators and scratch buffers and fast-paths the default fixed-point output path.
 - Disables per-button event logging in release PSP builds, including when an older external config enables it.
 
+### PSP slice-preview controls
+
+- Adds a first-class `/event/select` control node and dispatch path rather than
+  relying on a modal-specific shortcut.
+- Maps physical PSP `SELECT` (`but:0:10`) to slice preview and includes an
+  application fallback for older resource packs whose `mapping.xml` lacks the
+  new entry.
+- Routes preview through the temporary master-bus preview path so it is audible
+  without altering the project or current playback state.
+- Keeps selected-slice extraction on `R+A` and moves extract-all to `R+DOWN`,
+  leaving `SELECT` dedicated to audition.
+
+### macOS application
+
+- Adds a native arm64 SDL2 build and app-bundle packaging.
+- Preserves Piggy's 320x240, 4:3 presentation with dynamic integer scaling
+  instead of baking in one fixed window multiplier.
+- Adds fullscreen toggling and controller discovery through the existing
+  Piggy mapping/control path.
+
+### Piggy VST3
+
+- Adds a Redux-style VST3 instrument built from this checkout's custom Piggy
+  behavior rather than from an upstream stable release.
+- Provides three workflows: load a WAV as a new editable part, import the first
+  arranged lane from `.lgptsav` into compact editable banks, or load a complete
+  eight-track project for full-fidelity playback.
+- Implements 16-slot phrase and chain banks, 16 three-lane table slots,
+  probability, delayed/retriggered notes, HOP flow, launcher modes, quantized
+  triggering, gate/latch/one-shot note-off policies, and Ableton transport sync.
+- Ports the custom sampler, manual slicing, reverse/loop behavior, filter,
+  crusher, feedback, echo, chorus, flanger, reverb, mixer and command routing
+  into instance-owned plug-in state.
+- Exposes a stereo master plus eight post-track-FX stereo stems in full-project
+  mode. Project volume, pregain, filters, master attenuation and soft clipping
+  are preserved on the main mix.
+- Emits sequenced MIDI with configurable channel, velocity scale and Piggy-slice
+  note length, including imported MIDI program/CC/velocity behavior.
+- Embeds the selected WAV or deduplicated full-project sample package in VST3
+  state so Live Set recall does not depend on the original source paths.
+- Uses the custom checkout's native tracker interaction model: arrows navigate,
+  hold A plus arrows edits, commands use Piggy's ordering/alphabet jumps, and a
+  movable caret edits individual digits inside four-digit hex parameters.
+- Supports the same edit model from keyboard and gamepad, with mouse selection
+  and waveform marker editing as plug-in conveniences.
+
+### Piggy Bridge Ableton Extension
+
+- Imports either one lane or all eight Piggy lanes as editable Live MIDI while
+  preserving placement, transpose, groove timing, DLAY, MVEL, probability,
+  tempo and STOP. HOP is reported and linearized because static clips have no
+  equivalent control flow.
+- Exports a Live MIDI clip as a structurally valid monophonic `.lgptsav`, with
+  deterministic chord reduction.
+- Commits selected Piggy lanes over the Arrangement selection to new pre-FX
+  audio tracks through the Extension render/resource APIs.
+- Keeps VST3 insertion manual because Ableton Extensions SDK beta.1 only
+  inserts native Live devices.
+- Generates local beta.1 SDK/CLI package tarballs from the supplied SDK ZIP;
+  these proprietary build inputs remain ignored rather than being committed.
+
 ## Validation
 
 Slice audition/extraction, transient detection, waveform zoom/incremental redraw, and instrument Echo controls checked on 2026-08-20:
@@ -91,6 +157,20 @@ The following checks were run on macOS on 2026-08-11:
 - `make` from `projects` — blocked by the checkout's existing generated dependency files (`Logger.d: missing target pattern`).
 - Fresh `make BUILD=buildRASPICodex` — compiled the new crash-context/logging sources, then stopped because this Mac does not have the RASPI build's SDL1 header (`SDL/SDL.h`).
 
+Piggy VST3 and Extension checks run on macOS on 2026-08-24:
+
+- The CMake VST3 build completed and the host-core CTest suite passed.
+- pluginval passed at strictness level 10 for scan, lifecycle, audio processing,
+  state restoration, automation, parameter thread safety, buses, and fuzzing.
+- Piggy Bridge's TypeScript build and seven import/export tests passed, and the
+  Ableton SDK CLI produced `Piggy-Bridge-0.2.0.ablx`.
+- The packaged, built, and system-installed VST3 executable hashes matched and
+  the bundle passed strict deep code-signature verification.
+- The combined macOS release is written to
+  `build/release/Piggy-0.2.0-macos.zip`.
+- Physical-controller editing and the final Ableton workflow remain manual host
+  acceptance checks; automated validation does not establish either one.
+
 The PSP target builds with PSPDEV/PSPSDK. Run this from `projects` on a PSP build host:
 
 ```sh
@@ -102,9 +182,13 @@ Before treating a release as verified, test boot and suspend/resume on real hard
 ## Maintenance workflow
 
 ```sh
-git switch codex/littlegptracker-stability-reverb
+git switch codex/piggy-vst3
 git pull --ff-only
 git status --short
 ```
 
-Keep new fixes in focused commits, update `CHANGELOG`, and add the relevant validation command here when platform-specific verification changes.
+Use `codex/littlegptracker-stability-reverb` when maintaining only the handheld
+baseline; use `codex/piggy-vst3` for the integrated handheld, plug-in, and
+Extension product. Keep new fixes in focused commits, update `CHANGELOG`, and
+add the relevant validation command here when platform-specific verification
+changes.

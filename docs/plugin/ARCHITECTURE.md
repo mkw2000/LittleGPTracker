@@ -70,6 +70,14 @@ and no legacy service singleton is linked into the host.
 Single-part MIDI output has host-saved channel, velocity-scale, and slice-length
 controls; imported MIDI instruments initialize those values from the project.
 
+`plugin/src/PiggyUI.cpp` presents those engines as a compact eight-page editor
+rather than reproducing the handheld screen geometry. Its interaction rules do
+come directly from the custom checkout: arrows move between logical fields,
+A-modified arrows edit, commands follow `CommandList.cpp` ordering and alphabet
+groups, and four-digit values retain `UIBigHexVarField`'s movable nibble caret.
+The macOS gamepad bridge feeds the same edit path as the keyboard; mouse and
+Tab/Enter shortcuts are additive host conveniences.
+
 `plugin/src/project/ProjectSnapshot.*` and `ProjectCodec.*` now form the
 off-thread full-project boundary. The XML loader is bounded to the same 16 MiB
 limit as Piggy and decodes this checkout's song/chain/phrase buffers, 128

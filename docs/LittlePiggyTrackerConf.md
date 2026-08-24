@@ -37,7 +37,7 @@
 
 LittleGPTracker can be configured in a various ways through a series of flags. These flags can either be defined temporarely at the command line or permanently in a config file called `config.xml`.
 
-NOTE that values do not necessarily affect all platforms. Also, if one of the values isn't working for you it's possible that you need to get the latest ~~[ghetto build](https://github.com/NinjasCL-archive/LittleGPTracker/releases)~~ [build](https://github.com/djdiskmachine/LittleGPTracker/releases/latest).
+NOTE that values do not necessarily affect all platforms. Also, if one of the values isn't working for you it's possible that you need the latest [mkw2000 fork build](https://github.com/mkw2000/LittleGPTracker/releases/latest) or [upstream/community build](https://github.com/djdiskmachine/LittleGPTracker/releases/latest).
 
 ## Command Line Example
 

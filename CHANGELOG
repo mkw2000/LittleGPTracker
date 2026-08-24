@@ -1,4 +1,26 @@
 Unreleased — fork work
+    Piggy VST3 and Ableton Extension
+        * Added a Redux-style VST3 instrument built from this custom checkout
+        * Added editable 16-slot phrase, chain, and three-lane table banks
+        * Added standalone WAV loading and import of the first arranged Piggy lane as an editable part
+        * Added read-only full-project playback with a master bus and eight post-track-FX stereo stems
+        * Added portable VST3 state with embedded standalone and deduplicated project samples
+        * Added host-synced sequencing, launcher quantization, gate/latch/one-shot behavior, and incoming MIDI audition
+        * Added outgoing MIDI channel, velocity scaling, note length, MIDI program/CC commands, and MIDI-only/hybrid use
+        * Ported the fork's sampler, manual slices, reverse/loop modes, probability, tables, mixer, instrument FX, and track FX
+        * Matched Piggy's native arrow navigation, A-modified editing, command ordering, paste-last behavior, and four-digit hex caret
+        * Added mouse and gamepad editing paths to the compact plug-in UI
+        * Added Piggy Bridge import of one/all project lanes to editable Live MIDI
+        * Added Live MIDI clip export to a valid monophonic Piggy project
+        * Added pre-FX Piggy stem commit through the Ableton Extension render APIs
+
+    Handheld sampling and sequencing
+        * Added persistent manual waveform markers for up to 16 slices while retaining equal slicing for old projects
+        * Added SELECT slice audition, transient auto-slicing, waveform zoom, and bounded peak analysis
+        * Added selected-slice and extract-all actions that preserve the source WAV and instrument settings
+        * Added Resample mix to capture the realtime stereo master into a numbered project WAV
+        * Added per-row PROB values where 00 never triggers and FF always triggers
+
     Realtime track effects
         * Added tempo-synced stereo Echo with send, time, and feedback commands
         * Added lightweight chorus/flanger and room reverb commands
@@ -8,6 +30,7 @@ Unreleased — fork work
         * Safe suspend/resume sequencing for SDL audio
         * Previous-session log rotation and detailed save/import breadcrumbs
         * Cap each session log at 256 KiB
+        * Added a complete PSP SELECT mapping/dispatcher path for slice preview while retaining extract-all on R+DOWN
 
     Native instrument reverb
         * Replaced external FFmpeg PrintFX with native room, hall, spring, and church presets
@@ -29,6 +52,10 @@ Unreleased — fork work
         * Reuse mixer iterators and scratch buffers instead of allocating in every audio slice
         * Combine mixer metering passes and fast-path the default fixed-point clipping path
         * Disable release-build per-button Memory Stick logging
+
+    macOS application
+        * Added a native arm64 SDL2 build and signed app packaging
+        * Added dynamic integer 4:3 scaling, fullscreen toggling, and controller support
 
     Migrate W32 to SDL2, removing need for building in vs2008
 

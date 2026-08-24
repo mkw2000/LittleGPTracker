@@ -1,4 +1,9 @@
 # What is LittleGPTracker?
+This manual is maintained in the `mkw2000` custom fork. The fork adds handheld
+slicing/resampling, probability, realtime and rendered effects, PSP/macOS
+hardening, and the Piggy VST3/Ableton Extension described in the repository
+[README](../../README.md) and [fork inventory](../LittleGPTrackerFork.md).
+
 [*LittleGPTracker*](https://www.littlegptracker.com/) *(a.k.a piggy tracker) is a sample based tracker originally programed for the gamepark handhelds and PSP but now also available for Microsoft Windows, ~~Mac OSX~~ and an assortment of more modern handheld devices. It implements a user interface similar to the refined track-by-joypad software* [*littlesounddj*](http://www.littlesounddj.com/)*. Piggy currently supports 8 monophonic 8Bit/16Bit/44.1Khz stereo channels as well as 16 channel midi output. Piggy is currently under development and the latest versions of the program (along with beta builds) can be found at* [*https://github.com/djdiskmachine/LittleGPTracker/releases/*](https://github.com/djdiskmachine/LittleGPTracker/releases/)*.*
 You are reading a reference manual for those who are comfortable with LSDj or trackers in general. An alternative introduction to LittleGPTracker is our very own [quick_start_guide](quick_start_guide.md). If you have a question this manual does not answer, please join the [Discord](https://discord.com/invite/NMQVbrFgr3) or in #hexawe on efnet. Don't forget to check out the advanced [tips_and_tricks](tips_and_tricks.md)
 If you want to grab some sounds to get off the ground quickly, or want to hear and see what other people have been doing with piggy tracker, download some of the .zip archives from [http://hexawe.net](http://hexawe.net/)!
@@ -6,7 +11,7 @@ If you want to grab some sounds to get off the ground quickly, or want to hear a
 # Files
 ## Installation
 
-Grab the installation package for your platform from the [download page](https://github.com/djdiskmachine/LittleGPTracker/releases/). If the package contains an INSTALL_HOW_TO.txt, follow those instructions. Otherwise, extract the files from the archive & copy it where you like. After that you can run the executable type for your system, located in the lgpt root or in the /bin folder. linux users may need to set the binary as executable (chmod a+x lgpt.deb-exe).
+Grab this fork's installation packages from the [mkw2000 release page](https://github.com/mkw2000/LittleGPTracker/releases/). Upstream/community builds remain available from [djdiskmachine](https://github.com/djdiskmachine/LittleGPTracker/releases/). If the package contains an INSTALL_HOW_TO.txt, follow those instructions. Otherwise, extract the files from the archive & copy it where you like. After that you can run the executable type for your system, located in the lgpt root or in the /bin folder. linux users may need to set the binary as executable (chmod a+x lgpt.deb-exe).
 If you're using PPSSPP, LittleGPTracker might boot with a black screen. To workaround
 this, set Software rendering **or** change rendering resolution after LGPT has started
 

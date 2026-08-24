@@ -1,6 +1,18 @@
 Recommendation: Install pre-commit
 From repo root: cp pre-commit ./git/hooks
 
+##### macOS: Build the native arm64 SDL2 app
+	Requires SDL2 and Python 3 with Pillow.
+	From the projects directory:
+		make PLATFORM=MACOS -j4
+	Outputs:
+		LittleGPTracker.app
+		LittleGPTracker-macOS-arm64.zip
+	The fork preserves Piggy's 320x240 4:3 UI with dynamic integer scaling,
+	fullscreen support, and gamepad input through the normal mapping path.
+	The VST3 and Ableton Extension use the separate CMake workflow documented in
+	../docs/plugin/BUILDING.md.
+
 ##### Windows: Use Visual Studio to build
 	Requires installing SDL2 headers under sources/Externals/SDL2
 

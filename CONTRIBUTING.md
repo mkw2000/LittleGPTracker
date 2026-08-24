@@ -20,6 +20,9 @@ Before submitting a PR, ensure:
   
 - [ ] **Documentation updated**:
   - Update `docs/wiki/What-is-LittlePiggyTracker.md` reflecting your changes
+  - Update `docs/LittleGPTrackerFork.md` for custom-fork behavior or validation
+  - Update `docs/plugin/` and `extensions/piggy-bridge/README.md` for VST3 or
+    Ableton Extension behavior
   - Update CHANGELOG
   
 - [ ] **Clean commit history**:
