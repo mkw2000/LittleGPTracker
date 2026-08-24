@@ -1,9 +1,11 @@
 set(PIGGY_HOST_CORE_SOURCES
     src/core/CommandState.cpp
     src/core/HostTransport.cpp
+    src/core/InstrumentEffects.cpp
     src/core/PhraseState.cpp
     src/core/SampleVoice.cpp
     src/core/TablePlayback.cpp
+    src/core/TrackEffects.cpp
     src/core/WavSample.cpp
     src/project/ProjectSnapshot.cpp)
 
@@ -50,6 +52,8 @@ if(PIGGY_BUILD_TESTS)
     target_sources(piggy_host_core_tests PRIVATE tests/WavSampleTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/CommandStateTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/TablePlaybackTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/TrackEffectsTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/InstrumentEffectsTests.cpp)
     target_link_libraries(piggy_host_core_tests PRIVATE piggy_host_core)
     target_compile_features(piggy_host_core_tests PRIVATE cxx_std_17)
 

@@ -39,6 +39,8 @@ integer PCM or 32-bit float PCM. The selected WAV is embedded into VST3 state
 for portable Live Set recall; individual files are capped at 256 MiB.
 
 The editable performance-command set is `ARPG`, `VOLM`, `PTCH`, `PAN `,
-`PLOF`, `LPOF`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`, and `STOP`.
+`PLOF`, `LPOF`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`,
+`FLTR`/`FCUT`/`FRES`, `CRSH`, `ECHO`/`ETIM`/`EFBK`, `CHOR`, `FLNG`, `RVRB`,
+and `STOP`.
 Parameters are four hexadecimal digits, matching Piggy. The table advances at
 Piggy's six internal slices per phrase step and each lane keeps its own cursor.

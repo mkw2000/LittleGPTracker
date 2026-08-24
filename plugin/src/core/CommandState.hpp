@@ -67,14 +67,19 @@ private:
 // The UI cycles through the exact custom checkout's most performance-oriented
 // phrase/table commands. Unknown commands remain serializable even when they
 // are not in this editing list.
-constexpr std::array<std::array<char, 4>, 14> kPerformanceCommands{{
+constexpr std::array<std::array<char, 4>, 24> kPerformanceCommands{{
     {{'-', '-', '-', '-'}}, {{'A', 'R', 'P', 'G'}},
     {{'V', 'O', 'L', 'M'}}, {{'P', 'T', 'C', 'H'}},
     {{'P', 'A', 'N', ' '}}, {{'P', 'L', 'O', 'F'}},
     {{'L', 'P', 'O', 'F'}}, {{'R', 'T', 'R', 'G'}},
     {{'I', 'R', 'T', 'G'}}, {{'K', 'I', 'L', 'L'}},
     {{'H', 'O', 'P', ' '}}, {{'P', 'R', 'O', 'B'}},
-    {{'T', 'A', 'B', 'L'}}, {{'S', 'T', 'O', 'P'}},
+    {{'T', 'A', 'B', 'L'}}, {{'F', 'L', 'T', 'R'}},
+    {{'F', 'C', 'U', 'T'}}, {{'F', 'R', 'E', 'S'}},
+    {{'C', 'R', 'S', 'H'}}, {{'E', 'C', 'H', 'O'}},
+    {{'E', 'T', 'I', 'M'}}, {{'E', 'F', 'B', 'K'}},
+    {{'C', 'H', 'O', 'R'}}, {{'F', 'L', 'N', 'G'}},
+    {{'R', 'V', 'R', 'B'}}, {{'S', 'T', 'O', 'P'}},
 }};
 
 CommandCell cyclePerformanceCommand(const CommandCell& current,

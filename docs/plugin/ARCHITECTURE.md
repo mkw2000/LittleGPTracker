@@ -59,11 +59,12 @@ so a host project does not silently depend on that source path remaining valid.
 The VST3 now proves the complete single-part host contract: real sample audio,
 incoming MIDI audition, outgoing MIDI sequencing, host transport timing,
 probability, parameters, portable state, multiple instances, and embedded UI.
-The current realtime command layer implements the sample-sequencing subset most
-central to table performance: `ARPG`, `VOLM`, `PTCH`, `PAN `, `PLOF`, `LPOF`,
-`RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`, and `STOP`. The remaining custom
-filters and track effects will be extracted behind the same command boundary;
-no legacy service singleton is linked into the host.
+The current realtime command layer implements `ARPG`, `VOLM`, `PTCH`, `PAN `,
+`PLOF`, `LPOF`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`, and `STOP`, plus
+the custom fork's `FLTR`/`FCUT`/`FRES`, `CRSH`, `ECHO`/`ETIM`/`EFBK`, `CHOR`,
+`FLNG`, and `RVRB` audio commands. Instrument and track effects are separate,
+instance-owned processors; all delay/reverb storage is allocated in `prepare`,
+and no legacy service singleton is linked into the host.
 
 ## Extraction rules
 

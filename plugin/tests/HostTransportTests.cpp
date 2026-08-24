@@ -10,6 +10,8 @@ int runSampleVoiceTests();
 int runWavSampleTests();
 int runCommandStateTests();
 int runTablePlaybackTests();
+int runTrackEffectsTests();
+int runInstrumentEffectsTests();
 
 namespace {
 
@@ -147,6 +149,8 @@ int main()
     failures += runWavSampleTests();
     failures += runCommandStateTests();
     failures += runTablePlaybackTests();
+    failures += runTrackEffectsTests();
+    failures += runInstrumentEffectsTests();
 
     if (failures != 0) {
         std::cerr << failures << " Piggy host-core test(s) failed\n";

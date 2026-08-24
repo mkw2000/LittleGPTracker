@@ -2,9 +2,11 @@
 #include "DistrhoPluginInfo.h"
 
 #include "core/HostTransport.hpp"
+#include "core/InstrumentEffects.hpp"
 #include "core/PhraseState.hpp"
 #include "core/SampleVoice.hpp"
 #include "core/TablePlayback.hpp"
+#include "core/TrackEffects.hpp"
 #include "core/WavSample.hpp"
 
 #include <algorithm>
@@ -210,6 +212,7 @@ protected:
         transport_.setSampleRate(newSampleRate);
         sampleRate_ = newSampleRate > 1000.0 ? newSampleRate : 44100.0;
         sampleVoice_.prepare(sampleRate_);
+        trackEffects_.prepare(sampleRate_);
     }
 
     void activate() override
@@ -217,6 +220,8 @@ protected:
         transport_.reset();
         sampleVoice_.reset();
         sampleVoice_.prepare(sampleRate_);
+        trackEffects_.reset();
+        instrumentEffects_.reset();
         activeMidiNote_ = -1;
         triggerTranspose_ = 0;
         randomState_ = 0x6D2B79F5U;
@@ -263,6 +268,9 @@ protected:
         }
 
         transport_.beginBlock(position, frames);
+        stepFrames_ = static_cast<std::uint32_t>(std::max(
+            1.0, std::round(sampleRate_ * 60.0 /
+                            std::max(1.0, position.beatsPerMinute) / 4.0)));
 
         const int outputMode = static_cast<int>(std::lround(
             parameters_[kPiggyParameterOutputMode].load(
@@ -434,6 +442,8 @@ private:
                                bool audioEnabled) noexcept
     {
         if (command.empty() || command.is("PROB")) return;
+        if (trackEffects_.processCommand(command)) return;
+        if (instrumentEffects_.processCommand(command)) return;
         const std::uint8_t low = static_cast<std::uint8_t>(command.parameter);
         const std::uint8_t high = static_cast<std::uint8_t>(
             command.parameter >> 8);
@@ -530,8 +540,12 @@ private:
             sampleVoice_.stop();
             return;
         }
-        sampleVoice_.process(outputs[0] + begin, outputs[1] + begin,
-                             end - begin, true);
+        const std::uint32_t produced = sampleVoice_.process(
+            outputs[0] + begin, outputs[1] + begin, end - begin, true);
+        instrumentEffects_.process(outputs[0] + begin, outputs[1] + begin,
+                                   end - begin);
+        trackEffects_.process(outputs[0] + begin, outputs[1] + begin,
+                              end - begin, produced != 0, stepFrames_);
     }
 
     void bindPublishedSample() noexcept
@@ -603,8 +617,11 @@ private:
     piggy::host::AtomicTable table_;
     piggy::host::TablePlayback tablePlayback_;
     piggy::audio::SampleVoice sampleVoice_;
+    piggy::audio::InstrumentEffects instrumentEffects_;
+    piggy::audio::TrackEffects trackEffects_;
 
     double sampleRate_ = 44100.0;
+    std::uint32_t stepFrames_ = 5513;
     int activeMidiNote_ = -1;
     int auditionMidiNote_ = -1;
     int triggerTranspose_ = 0;
