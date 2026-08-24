@@ -1,4 +1,4 @@
-# Building Piggy VST3
+# Piggy VST3 and Ableton Extension
 
 Piggy builds from this repository's custom checkout and the pinned DPF
 submodule. It does not fetch or substitute upstream LittleGPTracker sources.
@@ -22,7 +22,28 @@ On macOS, install it for all users at:
 /Library/Audio/Plug-Ins/VST3/Piggy.vst3
 ```
 
-The current single-part workflow is:
+Build the optional Piggy Bridge from the supplied Ableton SDK beta ZIP:
+
+```sh
+cd extensions/piggy-bridge
+npm run setup-sdk -- /path/to/extensions-sdk-1.0.0-beta.1.zip
+npm install
+npm test
+npm run package
+```
+
+This produces `Piggy-Bridge-0.1.0.ablx`. Ableton's SDK beta.1 requires Node
+24.16 or newer and a compatible Live beta with Extension Host. Install the
+archive by dropping it onto the Extensions page in Live's settings. The SDK
+packages are local build inputs and are never committed.
+
+To build, validate, and zip both deliverables on macOS:
+
+```sh
+plugin/scripts/package-macos-release.sh
+```
+
+The editable part workflow is:
 
 1. Add **Piggy** as a VST3 instrument.
 2. Open its editor and either click **[P] LOAD PROJECT** (or press `P`) to
@@ -65,3 +86,18 @@ through **Track 8** expose post-instrument/track-FX stems for Ableton routing.
 Loading a standalone WAV switches back to the editable single-part workflow.
 The VST3 state embeds a deduplicated package of every resolved project WAV, so
 full-project recall does not require the original sample folders.
+
+Project mode is intentionally read-only in the compact VST editor: it is the
+full-fidelity playback/multi-output path. Load a WAV to return to the editable
+part engine, or use Piggy Bridge when the goal is editable Live MIDI. This
+separation prevents single-part edits from appearing to modify an unrelated
+eight-track project snapshot.
+
+Piggy Bridge adds **Import Piggy Project…** to MIDI-track and arrangement
+context menus. It can create one or all eight Live MIDI tracks while preserving
+static song/chain/phrase placement, tempo, transpose, groove timing, DLAY,
+MVEL, probability, and STOP. HOP is reported and linearized. Add Piggy VST3 to
+the first track manually when full-fidelity sample playback is required; SDK
+beta.1 only inserts native Live devices.
+
+Use [ABLETON_ACCEPTANCE.md](ABLETON_ACCEPTANCE.md) for the manual host pass.

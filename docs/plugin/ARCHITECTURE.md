@@ -12,7 +12,7 @@ The primary product is a VST3 instrument. A default instance behaves as one
 host-triggerable Piggy part: phrases, chains, tables, samples, and outgoing
 MIDI live inside the instrument while the DAW supplies arrangement, mixing,
 automation, and effects. Full eight-track project mode and an Ableton transfer
-Extension are later layers over the same engine.
+Extension are implemented as separate layers over the same project schema.
 
 The runtime is split into three layers:
 
@@ -75,12 +75,12 @@ retained instead of silently discarded. The codec bounds-checks and imports
 both current plain XML and the legacy length-prefixed LZ stream.
 
 `plugin/src/project/PartCompiler.*` is the intentionally narrow bridge from a
-full custom-project snapshot into today's single-part runtime. It selects the
+full custom-project snapshot into the editable single-part runtime. It selects the
 first arranged phrase, applies its chain transpose, copies both command columns
 and probability, selects the referenced sample or MIDI instrument, and compiles
 the active three-lane table. The host shell resolves and decodes project/sample
 files off the realtime path, publishes immutable sample data, and embeds both
-assets for portable host-state recall. Full-project mode will consume the same
+assets for portable host-state recall. Full-project mode consumes the same
 snapshot directly instead of expanding this single-part projection.
 
 `ProjectSequencer`, `ProjectRuntime`, and `ProjectEngine` now consume that full
@@ -92,6 +92,18 @@ track-FX lanes and renders a master stereo mix plus eight post-track-FX stereo
 stems. MIDI instruments leave the VST3 with their stored channels, volume,
 program/CC commands and note lengths. A project load activates this engine;
 standalone WAV loading retains the focused single-part engine.
+
+Project mixer playback preserves channel volume and pregain before track FX,
+the custom 20/90 Hz high-pass and saved low-pass values, master attenuation,
+and the four soft-clip curves. The individual VST3 stems are post-track-FX and
+pre-master; the main stereo output receives the saved master processing.
+
+`extensions/piggy-bridge` is the non-realtime Live companion. It reads plain
+or legacy-compressed custom projects, including Piggy's chunked/RLE XML
+buffers, and creates editable one- or eight-track Live MIDI arrangements with
+tempo, transpose, groove, DLAY, MVEL, probability, and STOP. HOP control flow
+is explicitly linearized because a static Live clip has no equivalent. SDK
+beta.1 cannot insert third-party plug-ins, so VST3 insertion remains manual.
 
 ## Extraction rules
 

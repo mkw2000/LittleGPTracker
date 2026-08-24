@@ -38,6 +38,16 @@ Recommended reading to get you started:
 - [Little Piggy Tracker Configuration](docs/LittlePiggyTrackerConf.md)
 - [Tips and Tricks](docs/wiki/tips_and_tricks.md)
 
+## Piggy for Ableton
+
+This fork also contains a Redux-style Piggy VST3 and an Ableton Extension
+companion built from this checkout's custom sequencer, tables, slicing,
+probability, effects, mixer, and project format—not upstream stable Piggy.
+
+- [Build and usage guide](docs/plugin/BUILDING.md)
+- [Architecture](docs/plugin/ARCHITECTURE.md)
+- [Manual Ableton acceptance checklist](docs/plugin/ABLETON_ACCEPTANCE.md)
+
 ## PSP Development Build
 
 Builds require the [PSPDEV toolchain](https://github.com/djdiskmachine/pspdev) and Python 3 with Pillow. On Ubuntu, install the host dependencies with:
