@@ -46,11 +46,34 @@ void testResetRestoresPassThrough()
     CHECK(std::abs(right + 0.5f) < 1.0e-7f);
 }
 
+void testRampsAndFeedbackStayFinite()
+{
+    piggy::audio::InstrumentEffects effects;
+    effects.configureFeedback(0x40, 0x08);
+    effects.rampCutoff(0x20, 4);
+    effects.rampResonance(0x80, 4);
+    effects.rampFeedbackMix(0x80, 4);
+    effects.rampFeedbackTune(0x10, 4);
+    float left[16]{};
+    float right[16]{};
+    left[0] = right[0] = 0.5f;
+    effects.process(left, right, 16);
+    CHECK(effects.cutoff() == 0x20);
+    CHECK(effects.resonance() == 0x80);
+    CHECK(effects.feedbackMix() == 0x80);
+    CHECK(effects.feedbackTune() == 0x10);
+    for (int frame = 0; frame < 16; ++frame) {
+        CHECK(std::isfinite(left[frame]));
+        CHECK(std::isfinite(right[frame]));
+    }
+}
+
 } // namespace
 
 int runInstrumentEffectsTests()
 {
     testCommandMappingAndCrush();
     testResetRestoresPassThrough();
+    testRampsAndFeedbackStayFinite();
     return failures;
 }

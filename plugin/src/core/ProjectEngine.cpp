@@ -68,6 +68,7 @@ void ProjectEngine::reset() noexcept
         lane.tablePlayback.reset();
         lane.instrument = -1;
         lane.note = -1;
+        lane.previousNote = -1;
         lane.velocity = 100;
         lane.volume = 0x80;
         lane.pan = 0x7F;
@@ -205,6 +206,7 @@ void ProjectEngine::startNote(std::size_t track,
         return;
     Lane& lane = lanes_[track];
     stopMidi(track, output);
+    lane.previousNote = lane.note;
     lane.instrument = event.instrument;
     lane.note = event.note;
     lane.velocity = 100;
@@ -297,6 +299,9 @@ void ProjectEngine::startSample(std::size_t track, int note,
                 static_cast<std::uint8_t>(std::clamp(sample.filterResonance, 0, 255)),
                 static_cast<std::uint8_t>(std::clamp(sample.crush, 1, 16)),
                 static_cast<std::uint8_t>(std::clamp(sample.crushDrive, 0, 255)));
+            lane.instrumentEffects.configureFeedback(
+                static_cast<std::uint8_t>(std::clamp(sample.feedbackMix, 0, 255)),
+                static_cast<std::uint8_t>(std::clamp(sample.feedbackTune, 0, 255)));
             lane.trackEffects.setInstrumentEcho(
                 static_cast<std::uint8_t>(std::clamp(sample.echoSend, 0, 255)),
                 static_cast<std::uint8_t>(std::clamp(sample.echoDelaySixteenths, 1, 255)),
@@ -313,10 +318,30 @@ void ProjectEngine::processCommand(std::size_t track,
     Lane& lane = lanes_[track];
     if (command.empty() || command.is("PROB") || command.is("DLAY") ||
         command.is("HOP ") || command.is("GROV")) return;
-    if (lane.trackEffects.processCommand(command) ||
-        lane.instrumentEffects.processCommand(command)) return;
     const std::uint8_t low = static_cast<std::uint8_t>(command.parameter);
     const std::uint8_t high = static_cast<std::uint8_t>(command.parameter >> 8);
+    const std::uint32_t rampFrames = high == 0 ? 0 :
+        static_cast<std::uint32_t>(std::min<std::uint64_t>(
+            static_cast<std::uint64_t>(high) * 4ULL * stepFrames_,
+            0xffffffffULL));
+    if (command.is("FCUT")) {
+        lane.instrumentEffects.rampCutoff(low, rampFrames);
+        return;
+    }
+    if (command.is("FRES")) {
+        lane.instrumentEffects.rampResonance(low, rampFrames);
+        return;
+    }
+    if (command.is("FBMX")) {
+        lane.instrumentEffects.rampFeedbackMix(low, rampFrames);
+        return;
+    }
+    if (command.is("FBTN")) {
+        lane.instrumentEffects.rampFeedbackTune(low, rampFrames);
+        return;
+    }
+    if (lane.trackEffects.processCommand(command) ||
+        lane.instrumentEffects.processCommand(command)) return;
     if (lane.instrument >= static_cast<int>(piggy::project::kSampleInstrumentCount)) {
         const auto& midi = runtime_->snapshot->instruments[lane.instrument].midi;
         const std::uint8_t channel = midi.channel & 0x0F;
@@ -336,13 +361,25 @@ void ProjectEngine::processCommand(std::size_t track,
     }
     if (command.is("VOLM")) {
         lane.volume = low;
-        lane.voice.setVolume(low);
+        lane.voice.rampVolume(low, rampFrames);
     } else if (command.is("PAN ")) {
         lane.pan = low;
-        lane.voice.setPan(low);
+        lane.voice.rampPan(low, rampFrames);
     } else if (command.is("PTCH") && lane.note >= 0) {
-        lane.voice.setPitch(static_cast<std::uint8_t>(std::clamp(
-            lane.note + signedByte(low), 0, 127)));
+        lane.voice.rampPitch(static_cast<std::uint8_t>(std::clamp(
+            lane.note + signedByte(low), 0, 127)), rampFrames);
+    } else if (command.is("LEGA") && lane.note >= 0) {
+        const int start = low == 0 && lane.previousNote >= 0
+            ? lane.previousNote : lane.note;
+        const int target = low == 0 ? lane.note :
+            std::clamp(lane.note + signedByte(low), 0, 127);
+        lane.voice.setPitch(static_cast<std::uint8_t>(
+            std::clamp(start, 0, 127)));
+        lane.voice.rampPitch(static_cast<std::uint8_t>(target),
+            rampFrames == 0 ? stepFrames_ : rampFrames);
+    } else if (command.is("PFIN") && lane.note >= 0) {
+        lane.voice.rampPitch(static_cast<std::uint8_t>(lane.note),
+                             rampFrames, 60, low);
     } else if (command.is("PLOF")) {
         const double chunk = lane.voice.sampleFrameCount() / 256.0;
         if (high != 0) lane.voice.seekFrame(chunk * high);
@@ -439,10 +476,11 @@ void ProjectEngine::advanceMidiLifetime(
 }
 
 ProjectEngineTick ProjectEngine::processSlice(
-    std::int64_t absoluteSlice) noexcept
+    std::int64_t absoluteSlice, std::uint32_t stepFrames) noexcept
 {
     ProjectEngineTick output;
     if (runtime_ == nullptr) return output;
+    if (stepFrames != 0) stepFrames_ = stepFrames;
     const piggy::project::ProjectSlice slice =
         sequencer_.processSlice(absoluteSlice);
     output.songStopped = slice.songStopped;

@@ -30,6 +30,8 @@ struct SampleEditorState {
     std::uint8_t echoDelay = 0x20;
     std::uint8_t echoFeedback = 0x80;
     bool echoPingPong = false;
+    std::uint8_t feedbackMix = 0;
+    std::uint8_t feedbackTune = 0xb0;
     std::int64_t frameCount = 0;
     std::array<std::uint8_t, kSamplePreviewBins> preview{};
 };

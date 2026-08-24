@@ -1,9 +1,13 @@
 # Piggy Bridge Ableton Extension
 
-Piggy Bridge is the transfer companion to the Piggy VST3. It adds **Import
-Piggy Project…** to MIDI-track and MIDI-arrangement context menus, accepts both
-plain XML and legacy compressed custom-project saves, and creates editable Live
-MIDI clips for one or all eight Piggy tracks.
+Piggy Bridge is the two-way transfer companion to the Piggy VST3. It can:
+
+- import plain XML or legacy-compressed custom Piggy projects as editable Live
+  MIDI, for one lane or all eight tracks;
+- export a Live MIDI clip as a valid `.lgptsav` project from the clip context
+  menu; and
+- commit selected Piggy audio lanes to new pre-FX audio tracks over the current
+  Arrangement time selection.
 
 The transfer preserves song/chain/phrase placement, chain and global
 transpose, custom groove timing, DLAY offsets, tempo, velocity and PROB as
@@ -11,6 +15,16 @@ Live's native per-note probability. `MVEL` supplies note velocity when present.
 HOP rows are intentionally linearized and
 reported because Live clips have no direct equivalent for Piggy's sequencer
 control flow.
+
+Live-to-Piggy export quantizes notes to Piggy's 16th-note rows and creates the
+required song, chain, phrase, groove, table, and MIDI-instrument data. Because a
+Piggy track is monophonic, simultaneous Live notes are reduced deterministically
+to the highest-velocity note and the result dialog reports the reduction.
+
+The commands appear in Live's context menus as **Import Piggy Project Here…**,
+**Export Clip to Piggy Project…**, and **Commit Piggy Stem(s) Pre-FX**. Exported
+project files are written to the Extension's writable storage and, where the
+beta host permits non-audio project resources, copied into the Live project.
 
 The beta 1 SDK cannot insert third-party plug-ins; its `insertDevice` contract
 is limited to native Live devices. Piggy Bridge therefore names the first track

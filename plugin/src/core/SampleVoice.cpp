@@ -56,6 +56,7 @@ bool SampleVoice::prepare(double outputSampleRate) noexcept
     active_ = false;
     position_ = 0.0;
     playbackRate_ = 0.0;
+    volumeRamp_.remaining = panRamp_.remaining = pitchRamp_.remaining = 0;
     updateGains();
     return true;
 }
@@ -66,6 +67,7 @@ void SampleVoice::reset() noexcept
     reverse_ = false;
     position_ = 0.0;
     playbackRate_ = 0.0;
+    volumeRamp_.remaining = panRamp_.remaining = pitchRamp_.remaining = 0;
     loopStartFrame_ = 0;
     endFrame_ = 0;
 }
@@ -134,6 +136,7 @@ bool SampleVoice::start(const SampleVoiceTrigger& trigger) noexcept
     volume_ = trigger.volume;
     pan_ = trigger.pan;
     updateGains();
+    volumeRamp_.remaining = panRamp_.remaining = pitchRamp_.remaining = 0;
     active_ = true;
     return true;
 }
@@ -145,21 +148,64 @@ void SampleVoice::stop() noexcept
 
 void SampleVoice::setVolume(std::uint8_t volume) noexcept
 {
+    volumeRamp_.remaining = 0;
     volume_ = volume;
     updateGains();
 }
 
 void SampleVoice::setPan(std::uint8_t pan) noexcept
 {
+    panRamp_.remaining = 0;
     pan_ = pan;
     updateGains();
+}
+
+void SampleVoice::rampVolume(std::uint8_t volume,
+                             std::uint32_t frames) noexcept
+{
+    if (frames == 0) { setVolume(volume); return; }
+    volumeRamp_.current = volume_;
+    volumeRamp_.target = volume;
+    volumeRamp_.increment = (volumeRamp_.target - volumeRamp_.current) / frames;
+    volumeRamp_.remaining = frames;
+}
+
+void SampleVoice::rampPan(std::uint8_t pan, std::uint32_t frames) noexcept
+{
+    pan = std::min<std::uint8_t>(pan, kMaximumPiggyPan);
+    if (frames == 0) { setPan(pan); return; }
+    panRamp_.current = pan_;
+    panRamp_.target = pan;
+    panRamp_.increment = (panRamp_.target - panRamp_.current) / frames;
+    panRamp_.remaining = frames;
 }
 
 bool SampleVoice::setPitch(std::uint8_t midiNote, int instrumentRootNote,
                            std::uint8_t fineTune) noexcept
 {
     if (!prepared_ || !sample_.valid()) return false;
+    pitchRamp_.remaining = 0;
     return updatePlaybackRate(midiNote, instrumentRootNote, fineTune);
+}
+
+bool SampleVoice::rampPitch(std::uint8_t midiNote, std::uint32_t frames,
+                            int instrumentRootNote,
+                            std::uint8_t fineTune) noexcept
+{
+    if (!prepared_ || !sample_.valid()) return false;
+    double target = 0.0;
+    if (!calculatePlaybackRate(midiNote, instrumentRootNote, fineTune, target))
+        return false;
+    if (frames == 0) {
+        playbackRate_ = target;
+        pitchRamp_.remaining = 0;
+        return true;
+    }
+    pitchRamp_.current = playbackRate_;
+    pitchRamp_.target = target;
+    pitchRamp_.increment = (target - playbackRate_) / frames;
+    pitchRamp_.remaining = frames;
+    return true;
 }
 
 void SampleVoice::seekFrame(double frame) noexcept
@@ -182,6 +228,20 @@ bool SampleVoice::updatePlaybackRate(std::uint8_t midiNote,
                                      int instrumentRootNote,
                                      std::uint8_t fineTune) noexcept
 {
+    double rate = 0.0;
+    if (!calculatePlaybackRate(midiNote, instrumentRootNote, fineTune, rate)) {
+        playbackRate_ = 0.0;
+        return false;
+    }
+    playbackRate_ = rate;
+    return true;
+}
+
+bool SampleVoice::calculatePlaybackRate(std::uint8_t midiNote,
+                                        int instrumentRootNote,
+                                        std::uint8_t fineTune,
+                                        double& rate) const noexcept
+{
     const int effectiveRoot =
         (instrumentRootNote - 60) + sample_.rootNote;
     int noteOffset = static_cast<int>(midiNote) - effectiveRoot;
@@ -191,13 +251,37 @@ bool SampleVoice::updatePlaybackRate(std::uint8_t midiNote,
         static_cast<double>(static_cast<int>(fineTune) - 0x7f) / 128.0;
     const double noteRatio =
         std::exp2((static_cast<double>(noteOffset) + fine) / 12.0);
-    const double rate = (sample_.sampleRate / outputSampleRate_) * noteRatio;
+    rate = (sample_.sampleRate / outputSampleRate_) * noteRatio;
     if (!std::isfinite(rate) || rate <= 0.0) {
-        playbackRate_ = 0.0;
         return false;
     }
-    playbackRate_ = rate;
     return true;
+}
+
+void SampleVoice::advanceRamps() noexcept
+{
+    bool gainsChanged = false;
+    if (volumeRamp_.remaining != 0) {
+        volumeRamp_.current += volumeRamp_.increment;
+        if (--volumeRamp_.remaining == 0) volumeRamp_.current = volumeRamp_.target;
+        volume_ = static_cast<std::uint8_t>(std::clamp<int>(
+            static_cast<int>(std::lround(volumeRamp_.current)), 0, 255));
+        gainsChanged = true;
+    }
+    if (panRamp_.remaining != 0) {
+        panRamp_.current += panRamp_.increment;
+        if (--panRamp_.remaining == 0) panRamp_.current = panRamp_.target;
+        pan_ = static_cast<std::uint8_t>(std::clamp<int>(
+            static_cast<int>(std::lround(panRamp_.current)), 0,
+            kMaximumPiggyPan));
+        gainsChanged = true;
+    }
+    if (pitchRamp_.remaining != 0) {
+        pitchRamp_.current += pitchRamp_.increment;
+        if (--pitchRamp_.remaining == 0) pitchRamp_.current = pitchRamp_.target;
+        playbackRate_ = pitchRamp_.current;
+    }
+    if (gainsChanged) updateGains();
 }
 
 void SampleVoice::updateGains() noexcept
@@ -341,6 +425,7 @@ std::uint32_t SampleVoice::process(float* left, float* right,
 
     std::uint32_t rendered = 0;
     for (std::uint32_t frame = 0; frame < frameCount; ++frame) {
+        advanceRamps();
         if (!normalizePositionForRead())
             break;
 

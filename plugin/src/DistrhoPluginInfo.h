@@ -70,6 +70,7 @@ enum PiggyOutputMode {
 #define PIGGY_STATE_MODE "mode"
 #define PIGGY_STATE_PROGRAM "part_program"
 #define PIGGY_STATE_SAMPLE_EDITOR "sample_editor"
+#define PIGGY_STATE_PART_PROJECT_PATH "part_project_path"
 
 enum PiggyStateId {
     kPiggyStatePhrase = 0,
@@ -82,6 +83,7 @@ enum PiggyStateId {
     kPiggyStateMode,
     kPiggyStateProgram,
     kPiggyStateSampleEditor,
+    kPiggyStatePartProjectPath,
     kPiggyStateCount
 };
 

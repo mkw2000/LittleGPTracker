@@ -87,8 +87,13 @@ public:
 
     void setVolume(std::uint8_t volume) noexcept;
     void setPan(std::uint8_t pan) noexcept;
+    void rampVolume(std::uint8_t volume, std::uint32_t frames) noexcept;
+    void rampPan(std::uint8_t pan, std::uint32_t frames) noexcept;
     bool setPitch(std::uint8_t midiNote, int instrumentRootNote = 60,
                   std::uint8_t fineTune = 0x7f) noexcept;
+    bool rampPitch(std::uint8_t midiNote, std::uint32_t frames,
+                   int instrumentRootNote = 60,
+                   std::uint8_t fineTune = 0x7f) noexcept;
     void seekFrame(double frame) noexcept;
     void shiftPosition(double frames) noexcept;
 
@@ -115,6 +120,10 @@ private:
     bool normalizePositionForRead() noexcept;
     bool updatePlaybackRate(std::uint8_t midiNote, int instrumentRootNote,
                             std::uint8_t fineTune) noexcept;
+    bool calculatePlaybackRate(std::uint8_t midiNote, int instrumentRootNote,
+                               std::uint8_t fineTune,
+                               double& rate) const noexcept;
+    void advanceRamps() noexcept;
     float read(std::uint32_t channel) const noexcept;
     void updateGains() noexcept;
 
@@ -139,6 +148,16 @@ private:
     bool prepared_ = false;
     bool active_ = false;
     bool reverse_ = false;
+
+    struct Ramp {
+        double current = 0.0;
+        double target = 0.0;
+        double increment = 0.0;
+        std::uint32_t remaining = 0;
+    };
+    Ramp volumeRamp_{};
+    Ramp panRamp_{};
+    Ramp pitchRamp_{};
 };
 
 } // namespace piggy::audio

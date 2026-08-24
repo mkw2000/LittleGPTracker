@@ -125,6 +125,9 @@ protected:
         } else if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0) {
             projectName_ = baseName(value);
             if (projectName_.empty()) projectName_ = "NO PROJECT";
+        } else if (std::strcmp(key, PIGGY_STATE_PART_PROJECT_PATH) == 0) {
+            partSourceName_ = baseName(value);
+            if (partSourceName_.empty()) partSourceName_ = "NO PART SOURCE";
         } else if (std::strcmp(key, PIGGY_STATE_MODE) == 0) {
             projectMode_ = std::strcmp(value, "project") == 0;
         } else {
@@ -229,6 +232,8 @@ protected:
                 drawTableRow(offsetX, offsetY, scale, logicalY, row);
             } else if (page_ == Page::Sample) {
                 drawSampleRow(offsetX, offsetY, scale, logicalY, row);
+            } else if (page_ == Page::Effects) {
+                drawEffectsRow(offsetX, offsetY, scale, logicalY, row);
             } else if (page_ == Page::Slices) {
                 drawSliceRow(offsetX, offsetY, scale, logicalY, row);
             } else {
@@ -236,19 +241,20 @@ protected:
             }
         }
 
-        std::string projectLabel = "PRJ:" + projectName_;
-        if (projectLabel.size() > 20)
-            projectLabel = projectLabel.substr(0, 17) + "...";
+        std::string projectLabel = projectMode_ ? "PRJ:" + projectName_ :
+            "SRC:" + partSourceName_;
+        if (projectLabel.size() > 18)
+            projectLabel = projectLabel.substr(0, 15) + "...";
         drawText(offsetX, offsetY, scale, 1, 26,
                  projectLabel.c_str(), kDim);
         drawText(offsetX, offsetY, scale, 22, 26,
-                 "[P] LOAD PROJECT", kHighlight);
+                 "[I] PART [P] PROJECT", kHighlight);
         drawText(offsetX, offsetY, scale, 1, 27,
                  projectMode_ ? "PROJECT IS READ ONLY IN THIS EDITOR" :
                  "T PAGE  [ ] BANK  TAB FIELD  ARROWS EDIT", kForeground);
         drawText(offsetX, offsetY, scale, 1, 29,
-                 projectMode_ ? "L LOAD WAV TO EDIT A PART  P RELOAD" :
-                 "A EDIT C COMMAND S CLEAR L WAV P PROJECT", kDim);
+                 projectMode_ ? "I IMPORT TRACK AS PART  P RELOAD PROJECT" :
+                 "A EDIT C COMMAND S CLEAR I IMPORT P PLAY", kDim);
     }
 
     bool onKeyboard(const KeyboardEvent& event) override
@@ -291,7 +297,7 @@ protected:
             cycleCommand(1);
             break;
         case 't':
-            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 6);
+            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 7);
             column_ = 0;
             break;
         case '[':
@@ -305,6 +311,9 @@ protected:
             break;
         case 'p':
             requestStateFile(PIGGY_STATE_PROJECT_PATH);
+            break;
+        case 'i':
+            requestStateFile(PIGGY_STATE_PART_PROJECT_PATH);
             break;
         default:
             return false;
@@ -328,7 +337,8 @@ protected:
             return true;
         }
         if (logicalY >= 204.0f && logicalY < 216.0f && logicalX >= 168.0f) {
-            requestStateFile(PIGGY_STATE_PROJECT_PATH);
+            requestStateFile(logicalX < 244.0f
+                ? PIGGY_STATE_PART_PROJECT_PATH : PIGGY_STATE_PROJECT_PATH);
             return true;
         }
         if (!projectMode_ && page_ == Page::Slices &&
@@ -357,7 +367,9 @@ protected:
     }
 
 private:
-    enum class Page { Phrase, Chain, Table, Sample, Slices, Performance };
+    enum class Page {
+        Phrase, Chain, Table, Sample, Effects, Slices, Performance
+    };
 
     static int clampBank(float value) noexcept
     {
@@ -406,6 +418,9 @@ private:
         case Page::Sample:
             std::snprintf(title, sizeof(title), "SAMPLE INSTRUMENT");
             break;
+        case Page::Effects:
+            std::snprintf(title, sizeof(title), "INSTRUMENT EFFECTS");
+            break;
         case Page::Slices:
             std::snprintf(title, sizeof(title), "MANUAL SLICES / WAVEFORM");
             break;
@@ -423,6 +438,7 @@ private:
         case Page::Chain: return "ROW PHRASE  TRANSPOSE";
         case Page::Table: return "ROW CMD1 PARA   CMD2 PARA   CMD3 PARA";
         case Page::Sample: return "ROW SAMPLE SETTING          VALUE";
+        case Page::Effects: return "ROW EFFECT SETTING          VALUE";
         case Page::Slices: return "ROW MARKER     CLICK WAVEFORM TO ADD/REMOVE";
         case Page::Performance: return "ROW CONTROL                VALUE";
         }
@@ -436,6 +452,7 @@ private:
         case Page::Chain: return 2;
         case Page::Table: return 6;
         case Page::Sample:
+        case Page::Effects:
         case Page::Slices:
         case Page::Performance: return 1;
         }
@@ -523,6 +540,8 @@ private:
             publishProgram();
         } else if (page_ == Page::Sample) {
             changeSampleValue(1);
+        } else if (page_ == Page::Effects) {
+            changeEffectsValue(1);
         } else if (page_ == Page::Slices) {
             if (cursor_ < sampleEditor_.markerCount)
                 removeMarker(cursor_);
@@ -568,6 +587,8 @@ private:
             publishProgram();
         } else if (page_ == Page::Sample) {
             changeSampleValue(amount);
+        } else if (page_ == Page::Effects) {
+            changeEffectsValue(amount);
         } else if (page_ == Page::Slices) {
             changeMarkerValue(amount);
         } else if (page_ == Page::Performance) {
@@ -607,6 +628,9 @@ private:
             return;
         } else if (page_ == Page::Sample) {
             resetSampleValue();
+            return;
+        } else if (page_ == Page::Effects) {
+            resetEffectsValue();
             return;
         } else if (page_ == Page::Slices) {
             if (cursor_ < sampleEditor_.markerCount) removeMarker(cursor_);
@@ -824,6 +848,52 @@ private:
         case 13: sampleEditor_.echoSend = defaults.echoSend; break;
         case 14: sampleEditor_.echoDelay = defaults.echoDelay; break;
         case 15: sampleEditor_.echoFeedback = defaults.echoFeedback; break;
+        }
+        publishSampleEditor();
+    }
+
+    void changeEffectsValue(int amount)
+    {
+        switch (cursor_) {
+        case 0: sampleEditor_.filterCutoff = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.filterCutoff + amount, 0, 255)); break;
+        case 1: sampleEditor_.filterResonance = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.filterResonance + amount, 0, 255)); break;
+        case 2: sampleEditor_.crushBits = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.crushBits + amount, 1, 16)); break;
+        case 3: sampleEditor_.crushDrive = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.crushDrive + amount, 0, 255)); break;
+        case 4: sampleEditor_.feedbackMix = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.feedbackMix + amount, 0, 255)); break;
+        case 5: sampleEditor_.feedbackTune = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.feedbackTune + amount, 0, 255)); break;
+        case 6: sampleEditor_.echoSend = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.echoSend + amount, 0, 255)); break;
+        case 7: sampleEditor_.echoDelay = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.echoDelay + amount, 1, 255)); break;
+        case 8: sampleEditor_.echoFeedback = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.echoFeedback + amount, 0, 255)); break;
+        case 9: sampleEditor_.echoPingPong = !sampleEditor_.echoPingPong; break;
+        default: return;
+        }
+        publishSampleEditor();
+    }
+
+    void resetEffectsValue()
+    {
+        const auto defaults = piggy::host::makeDefaultSampleEditorState();
+        switch (cursor_) {
+        case 0: sampleEditor_.filterCutoff = defaults.filterCutoff; break;
+        case 1: sampleEditor_.filterResonance = defaults.filterResonance; break;
+        case 2: sampleEditor_.crushBits = defaults.crushBits; break;
+        case 3: sampleEditor_.crushDrive = defaults.crushDrive; break;
+        case 4: sampleEditor_.feedbackMix = defaults.feedbackMix; break;
+        case 5: sampleEditor_.feedbackTune = defaults.feedbackTune; break;
+        case 6: sampleEditor_.echoSend = defaults.echoSend; break;
+        case 7: sampleEditor_.echoDelay = defaults.echoDelay; break;
+        case 8: sampleEditor_.echoFeedback = defaults.echoFeedback; break;
+        case 9: sampleEditor_.echoPingPong = defaults.echoPingPong; break;
+        default: return;
         }
         publishSampleEditor();
     }
@@ -1058,6 +1128,35 @@ private:
                        row < sampleEditor_.markerCount ? kHighlight : kDim);
     }
 
+    void drawEffectsRow(float offsetX, float offsetY, float scale,
+                        float y, int row)
+    {
+        static constexpr const char* labels[10] = {
+            "FILTER CUT", "FILTER RES", "CRUSH BITS", "CRUSH DRIVE",
+            "FEEDBACK MIX", "FEEDBACK TUNE", "ECHO SEND", "ECHO TIME",
+            "ECHO FEEDBACK", "ECHO PINGPONG"
+        };
+        if (row >= 10) {
+            drawTextPixels(offsetX, offsetY, scale, 36, y, "--", kDim);
+            return;
+        }
+        const std::uint8_t values[9] = {
+            sampleEditor_.filterCutoff, sampleEditor_.filterResonance,
+            sampleEditor_.crushBits, sampleEditor_.crushDrive,
+            sampleEditor_.feedbackMix, sampleEditor_.feedbackTune,
+            sampleEditor_.echoSend, sampleEditor_.echoDelay,
+            sampleEditor_.echoFeedback
+        };
+        char value[12]{};
+        if (row == 9)
+            std::snprintf(value, sizeof(value), "%s",
+                          sampleEditor_.echoPingPong ? "ON" : "OFF");
+        else
+            std::snprintf(value, sizeof(value), "%02X", values[row]);
+        drawTextPixels(offsetX, offsetY, scale, 36, y, labels[row], kForeground);
+        drawTextPixels(offsetX, offsetY, scale, 192, y, value, kHighlight);
+    }
+
     void drawWaveform(float offsetX, float offsetY, float scale)
     {
         const float left = 110.0f;
@@ -1175,6 +1274,7 @@ private:
     std::array<float, 8> macros_{{1.0f, 0.5f, 0.5f, 0.5f,
                                   0.5f, 0.5f, 0.5f, 0.5f}};
     std::string sampleName_ = "NO SAMPLE";
+    std::string partSourceName_ = "NO PART SOURCE";
     std::string projectName_ = "NO PROJECT";
     bool projectMode_ = false;
     std::uint32_t gamepadState_ = 0;

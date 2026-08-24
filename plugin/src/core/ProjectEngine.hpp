@@ -36,7 +36,8 @@ public:
     void setRuntime(const piggy::project::ProjectRuntime* runtime) noexcept;
     void reset() noexcept;
 
-    ProjectEngineTick processSlice(std::int64_t absoluteSlice) noexcept;
+    ProjectEngineTick processSlice(std::int64_t absoluteSlice,
+                                   std::uint32_t stepFrames = 0) noexcept;
     void render(float** outputs, std::uint32_t outputCount,
                 std::uint32_t begin, std::uint32_t end,
                 std::uint32_t stepFrames, float masterLevel) noexcept;
@@ -53,6 +54,7 @@ private:
         piggy::host::TablePlayback tablePlayback;
         int instrument = -1;
         int note = -1;
+        int previousNote = -1;
         int velocity = 100;
         std::uint8_t volume = 0x80;
         std::uint8_t pan = 0x7F;
@@ -101,6 +103,7 @@ private:
     std::vector<float> scratchLeft_;
     std::vector<float> scratchRight_;
     double sampleRate_ = 44100.0;
+    std::uint32_t stepFrames_ = 5513;
 };
 
 } // namespace piggy::audio

@@ -3,12 +3,16 @@
 namespace piggy::host {
 namespace {
 
-constexpr std::string_view kPrefix = "S1";
+constexpr std::string_view kPrefix = "S2";
+constexpr std::string_view kLegacyPrefix = "S1";
 constexpr char kHex[] = "0123456789ABCDEF";
-constexpr std::size_t kByteFields = 15;
+constexpr std::size_t kByteFields = 17;
+constexpr std::size_t kLegacyByteFields = 15;
 constexpr std::size_t kInt64Fields = 4 + kSampleMarkerCount;
 constexpr std::size_t kEncodedCharacters = kPrefix.size() +
     kByteFields * 2 + kInt64Fields * 16 + kSamplePreviewBins * 2;
+constexpr std::size_t kLegacyEncodedCharacters = kLegacyPrefix.size() +
+    kLegacyByteFields * 2 + kInt64Fields * 16 + kSamplePreviewBins * 2;
 
 int fromHex(char value) noexcept
 {
@@ -95,7 +99,8 @@ std::string encodeSampleEditorState(const SampleEditorState& state)
         state.loopMode, state.sliceCount, state.markerCount,
         state.filterCutoff, state.filterResonance, state.crushBits,
         state.crushDrive, state.echoSend, state.echoDelay, state.echoFeedback,
-        static_cast<std::uint8_t>(state.echoPingPong)
+        static_cast<std::uint8_t>(state.echoPingPong), state.feedbackMix,
+        state.feedbackTune
     };
     for (std::uint8_t byte : bytes) appendByte(output, byte);
     appendInt64(output, state.startFrame);
@@ -110,8 +115,11 @@ std::string encodeSampleEditorState(const SampleEditorState& state)
 bool decodeSampleEditorState(std::string_view encoded,
                              SampleEditorState& state) noexcept
 {
-    if (encoded.size() != kEncodedCharacters ||
-        encoded.substr(0, kPrefix.size()) != kPrefix) return false;
+    const bool legacy = encoded.substr(0, kLegacyPrefix.size()) ==
+        kLegacyPrefix;
+    if ((!legacy && (encoded.size() != kEncodedCharacters ||
+                     encoded.substr(0, kPrefix.size()) != kPrefix)) ||
+        (legacy && encoded.size() != kLegacyEncodedCharacters)) return false;
     SampleEditorState decoded;
     std::size_t offset = kPrefix.size();
     std::uint8_t* bytes[] = {
@@ -129,6 +137,11 @@ bool decodeSampleEditorState(std::string_view encoded,
     if (!readByte(encoded, offset, pingPong) || pingPong > 1) return false;
     decoded.echoPingPong = pingPong != 0;
     offset += 2;
+    if (!legacy) {
+        if (!readByte(encoded, offset, decoded.feedbackMix) ||
+            !readByte(encoded, offset + 2, decoded.feedbackTune)) return false;
+        offset += 4;
+    }
     std::int64_t* integers[] = {
         &decoded.startFrame, &decoded.loopStartFrame, &decoded.endFrame,
         &decoded.frameCount
