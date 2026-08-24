@@ -7,6 +7,7 @@
 int runPhraseStateTests();
 int runProjectSnapshotTests();
 int runSampleVoiceTests();
+int runSampleEditorStateTests();
 int runWavSampleTests();
 int runCommandStateTests();
 int runTablePlaybackTests();
@@ -14,6 +15,8 @@ int runTrackEffectsTests();
 int runInstrumentEffectsTests();
 int runProjectCodecTests();
 int runPartCompilerTests();
+int runPartProgramTests();
+int runPartLauncherTests();
 int runProjectSequencerTests();
 int runProjectEngineTests();
 
@@ -150,6 +153,7 @@ int main()
     failures += runPhraseStateTests();
     failures += runProjectSnapshotTests();
     failures += runSampleVoiceTests();
+    failures += runSampleEditorStateTests();
     failures += runWavSampleTests();
     failures += runCommandStateTests();
     failures += runTablePlaybackTests();
@@ -157,6 +161,8 @@ int main()
     failures += runInstrumentEffectsTests();
     failures += runProjectCodecTests();
     failures += runPartCompilerTests();
+    failures += runPartProgramTests();
+    failures += runPartLauncherTests();
     failures += runProjectSequencerTests();
     failures += runProjectEngineTests();
 

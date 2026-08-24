@@ -34,6 +34,23 @@ enum PiggyParameterId {
     kPiggyParameterTableLane1,
     kPiggyParameterTableLane2,
     kPiggyParameterTableLane3,
+    kPiggyParameterSelectedPhrase,
+    kPiggyParameterSelectedChain,
+    kPiggyParameterSelectedTable,
+    kPiggyParameterLauncherMode,
+    kPiggyParameterGateMode,
+    kPiggyParameterLaunchQuantize,
+    kPiggyParameterTriggerBaseNote,
+    kPiggyParameterMacro1,
+    kPiggyParameterMacro2,
+    kPiggyParameterMacro3,
+    kPiggyParameterMacro4,
+    kPiggyParameterMacro5,
+    kPiggyParameterMacro6,
+    kPiggyParameterMacro7,
+    kPiggyParameterMacro8,
+    kPiggyParameterActivePhrase,
+    kPiggyParameterActiveChainRow,
     kPiggyParameterCount
 };
 
@@ -51,6 +68,8 @@ enum PiggyOutputMode {
 #define PIGGY_STATE_PROJECT_BLOB "project_blob"
 #define PIGGY_STATE_PROJECT_ASSETS "project_assets"
 #define PIGGY_STATE_MODE "mode"
+#define PIGGY_STATE_PROGRAM "part_program"
+#define PIGGY_STATE_SAMPLE_EDITOR "sample_editor"
 
 enum PiggyStateId {
     kPiggyStatePhrase = 0,
@@ -61,6 +80,8 @@ enum PiggyStateId {
     kPiggyStateProjectBlob,
     kPiggyStateProjectAssets,
     kPiggyStateMode,
+    kPiggyStateProgram,
+    kPiggyStateSampleEditor,
     kPiggyStateCount
 };
 

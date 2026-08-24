@@ -1,12 +1,15 @@
 #include "DistrhoUI.hpp"
 #include "DistrhoPluginInfo.h"
 
-#include "core/PhraseState.hpp"
+#include "core/PartProgram.hpp"
+#include "core/SampleEditorState.hpp"
+#include "platform/GamepadBridge.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -50,9 +53,10 @@ class PiggyUI final : public UI {
 public:
     PiggyUI()
         : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT),
-          phrase_(piggy::host::makeDefaultPhrase())
+          program_(piggy::host::makeDefaultPartProgram())
     {
         setGeometryConstraints(640, 480, true);
+        refreshSelectedViews();
     }
 
 protected:
@@ -68,6 +72,24 @@ protected:
                    index <= kPiggyParameterTableLane3) {
             tablePlayheads_[index - kPiggyParameterTableLane1] =
                 std::clamp<int>(static_cast<int>(std::lround(value)), 0, 15);
+        } else if (index == kPiggyParameterSelectedPhrase) {
+            selectedPhrase_ = clampBank(value);
+            refreshSelectedViews();
+        } else if (index == kPiggyParameterSelectedChain) {
+            selectedChain_ = clampBank(value);
+        } else if (index == kPiggyParameterSelectedTable) {
+            selectedTable_ = clampBank(value);
+            refreshSelectedViews();
+        } else if (index >= kPiggyParameterLauncherMode &&
+                   index <= kPiggyParameterTriggerBaseNote) {
+            performance_[index - kPiggyParameterLauncherMode] = value;
+        } else if (index >= kPiggyParameterMacro1 &&
+                   index <= kPiggyParameterMacro8) {
+            macros_[index - kPiggyParameterMacro1] = value;
+        } else if (index == kPiggyParameterActivePhrase) {
+            activePhrase_ = clampBank(value);
+        } else if (index == kPiggyParameterActiveChainRow) {
+            activeChainRow_ = clampBank(value);
         }
         repaint();
     }
@@ -75,16 +97,31 @@ protected:
     void stateChanged(const char* key, const char* value) override
     {
         if (value == nullptr) return;
-        if (std::strcmp(key, PIGGY_STATE_PHRASE) == 0) {
+        if (std::strcmp(key, PIGGY_STATE_PROGRAM) == 0) {
+            piggy::host::PartProgram decoded;
+            if (piggy::host::decodePartProgram(value, decoded)) {
+                program_ = decoded;
+                refreshSelectedViews();
+            }
+        } else if (std::strcmp(key, PIGGY_STATE_SAMPLE_EDITOR) == 0) {
+            piggy::host::SampleEditorState decoded;
+            if (piggy::host::decodeSampleEditorState(value, decoded))
+                sampleEditor_ = decoded;
+        } else if (std::strcmp(key, PIGGY_STATE_PHRASE) == 0) {
             piggy::host::Phrase decoded;
-            if (piggy::host::decodePhrase(value, decoded))
+            if (piggy::host::decodePhrase(value, decoded)) {
                 phrase_ = decoded;
+                program_.phrases[selectedPhrase_] = decoded;
+            }
         } else if (std::strcmp(key, PIGGY_STATE_SAMPLE_PATH) == 0) {
             sampleName_ = baseName(value);
             if (sampleName_.empty()) sampleName_ = "NO SAMPLE";
         } else if (std::strcmp(key, PIGGY_STATE_TABLE) == 0) {
             piggy::host::Table decoded;
-            if (piggy::host::decodeTable(value, decoded)) table_ = decoded;
+            if (piggy::host::decodeTable(value, decoded)) {
+                table_ = decoded;
+                program_.tables[selectedTable_] = decoded;
+            }
         } else if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0) {
             projectName_ = baseName(value);
             if (projectName_.empty()) projectName_ = "NO PROJECT";
@@ -94,6 +131,29 @@ protected:
             return;
         }
             repaint();
+    }
+
+    void uiIdle() override
+    {
+        const std::uint32_t state = piggy::platform::pollGamepad();
+        const std::uint32_t pressed = state & ~gamepadState_;
+        gamepadState_ = state;
+        if (pressed == 0) return;
+        using namespace piggy::platform;
+        if (pressed & GamepadUp) cursor_ = (cursor_ + 15) & 0x0f;
+        if (pressed & GamepadDown) cursor_ = (cursor_ + 1) & 0x0f;
+        if (!projectMode_ && (pressed & GamepadLeft)) changeValue(-1);
+        if (!projectMode_ && (pressed & GamepadRight)) changeValue(1);
+        if (!projectMode_ && (pressed & GamepadA)) activateField();
+        if (!projectMode_ && (pressed & GamepadB)) clearField();
+        if (pressed & GamepadX) {
+            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 6);
+            column_ = 0;
+        }
+        if (!projectMode_ && (pressed & GamepadY)) cycleCommand(1);
+        if (!projectMode_ && (pressed & GamepadLeftShoulder)) changeBank(-1);
+        if (!projectMode_ && (pressed & GamepadRightShoulder)) changeBank(1);
+        repaint();
     }
 
     void onNanoDisplay() override
@@ -113,7 +173,7 @@ protected:
         drawText(offsetX, offsetY, scale, 1, 1, "PIGGY", kCursor);
         drawText(offsetX, offsetY, scale, 8, 1,
                  projectMode_ ? "PROJECT PLAYBACK / 8 TRACKS" :
-                 page_ == Page::Phrase ? "HOST PHRASE 00" : "TABLE 00 / 3 LANES",
+                 pageTitle().c_str(),
                  kForeground);
         drawText(offsetX, offsetY, scale, 30, 1,
                  outputModeLabel(), kHighlight);
@@ -125,16 +185,20 @@ protected:
         drawText(offsetX, offsetY, scale, 25, 2,
                  "[L] LOAD WAV", kHighlight);
         drawText(offsetX, offsetY, scale, 1, 3,
-                 page_ == Page::Phrase
-                    ? "ROW NOTE INS CMD1 PARA CMD2 PARA PROB"
-                    : "ROW CMD1 PARA   CMD2 PARA   CMD3 PARA", kDim);
+                 pageHeader(), kDim);
+
+        if (page_ == Page::Slices)
+            drawWaveform(offsetX, offsetY, scale);
 
         for (int row = 0; row < 16; ++row) {
             const float logicalY = 34.0f + static_cast<float>(row * 11);
             if (row == cursor_) {
                 drawRect(offsetX, offsetY, scale, 5.0f, logicalY - 1.0f,
                          310.0f, 10.0f, kCursor, 0.22f);
-            } else if ((page_ == Page::Phrase && row == playhead_) ||
+            } else if ((page_ == Page::Phrase &&
+                        activePhrase_ == selectedPhrase_ &&
+                        row == playhead_) ||
+                       (page_ == Page::Chain && row == activeChainRow_) ||
                        (page_ == Page::Table && tableRowPlaying(row))) {
                 drawRect(offsetX, offsetY, scale, 5.0f, logicalY - 1.0f,
                          310.0f, 10.0f, kPlay, 0.16f);
@@ -150,13 +214,26 @@ protected:
             std::snprintf(rowNumber, sizeof(rowNumber), "%02X", row);
             drawTextPixels(offsetX, offsetY, scale, 8.0f, logicalY,
                            rowNumber,
-                           (page_ == Page::Phrase && row == playhead_) ||
+                           (page_ == Page::Phrase &&
+                            activePhrase_ == selectedPhrase_ &&
+                            row == playhead_) ||
+                           (page_ == Page::Chain && row == activeChainRow_) ||
                            (page_ == Page::Table && tableRowPlaying(row))
                                ? kPlay : kDim);
 
-            if (page_ == Page::Phrase) drawPhraseRow(
-                offsetX, offsetY, scale, logicalY, row);
-            else drawTableRow(offsetX, offsetY, scale, logicalY, row);
+            if (page_ == Page::Phrase) {
+                drawPhraseRow(offsetX, offsetY, scale, logicalY, row);
+            } else if (page_ == Page::Chain) {
+                drawChainRow(offsetX, offsetY, scale, logicalY, row);
+            } else if (page_ == Page::Table) {
+                drawTableRow(offsetX, offsetY, scale, logicalY, row);
+            } else if (page_ == Page::Sample) {
+                drawSampleRow(offsetX, offsetY, scale, logicalY, row);
+            } else if (page_ == Page::Slices) {
+                drawSliceRow(offsetX, offsetY, scale, logicalY, row);
+            } else {
+                drawPerformanceRow(offsetX, offsetY, scale, logicalY, row);
+            }
         }
 
         std::string projectLabel = "PRJ:" + projectName_;
@@ -168,10 +245,10 @@ protected:
                  "[P] LOAD PROJECT", kHighlight);
         drawText(offsetX, offsetY, scale, 1, 27,
                  projectMode_ ? "PROJECT IS READ ONLY IN THIS EDITOR" :
-                 "T PAGE TAB FIELD  LEFT/RIGHT VALUE", kForeground);
+                 "T PAGE  [ ] BANK  TAB FIELD  ARROWS EDIT", kForeground);
         drawText(offsetX, offsetY, scale, 1, 29,
                  projectMode_ ? "L LOAD WAV TO EDIT A PART  P RELOAD" :
-                 "A EDIT C COMMAND S CLEAR L LOAD WAV", kDim);
+                 "A EDIT C COMMAND S CLEAR L WAV P PROJECT", kDim);
     }
 
     bool onKeyboard(const KeyboardEvent& event) override
@@ -195,7 +272,7 @@ protected:
             changeValue(1);
             break;
         case kKeyTab:
-            column_ = (column_ + 1) % 6;
+            column_ = (column_ + 1) % pageColumnCount();
             break;
         case 'a':
         case kKeyEnter:
@@ -214,7 +291,14 @@ protected:
             cycleCommand(1);
             break;
         case 't':
-            page_ = page_ == Page::Phrase ? Page::Table : Page::Phrase;
+            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 6);
+            column_ = 0;
+            break;
+        case '[':
+            if (!projectMode_) changeBank(-1);
+            break;
+        case ']':
+            if (!projectMode_) changeBank(1);
             break;
         case 'l':
             requestStateFile(PIGGY_STATE_SAMPLE_PATH);
@@ -247,6 +331,18 @@ protected:
             requestStateFile(PIGGY_STATE_PROJECT_PATH);
             return true;
         }
+        if (!projectMode_ && page_ == Page::Slices &&
+            logicalX >= 110.0f && logicalX <= 310.0f &&
+            logicalY >= 34.0f && logicalY < 210.0f &&
+            sampleEditor_.frameCount > 1) {
+            const double position = std::clamp(
+                (logicalX - 110.0) / 200.0, 0.0, 1.0);
+            const std::int64_t frame = static_cast<std::int64_t>(std::llround(
+                position * sampleEditor_.frameCount));
+            toggleMarker(frame);
+            repaint();
+            return true;
+        }
         if (logicalX < 5.0f || logicalX > 315.0f ||
             logicalY < 33.0f || logicalY >= 210.0f) {
             return false;
@@ -261,7 +357,18 @@ protected:
     }
 
 private:
-    enum class Page { Phrase, Table };
+    enum class Page { Phrase, Chain, Table, Sample, Slices, Performance };
+
+    static int clampBank(float value) noexcept
+    {
+        return std::clamp<int>(static_cast<int>(std::lround(value)), 0, 15);
+    }
+
+    void refreshSelectedViews()
+    {
+        phrase_ = program_.phrases[static_cast<std::size_t>(selectedPhrase_)];
+        table_ = program_.tables[static_cast<std::size_t>(selectedTable_)];
+    }
 
     static std::string baseName(const char* path)
     {
@@ -280,6 +387,61 @@ private:
         }
     }
 
+    std::string pageTitle() const
+    {
+        char title[32]{};
+        switch (page_) {
+        case Page::Phrase:
+            std::snprintf(title, sizeof(title), "PHRASE %02X / BANK",
+                          selectedPhrase_);
+            break;
+        case Page::Chain:
+            std::snprintf(title, sizeof(title), "CHAIN %02X / PHRASE LIST",
+                          selectedChain_);
+            break;
+        case Page::Table:
+            std::snprintf(title, sizeof(title), "TABLE %02X / 3 LANES",
+                          selectedTable_);
+            break;
+        case Page::Sample:
+            std::snprintf(title, sizeof(title), "SAMPLE INSTRUMENT");
+            break;
+        case Page::Slices:
+            std::snprintf(title, sizeof(title), "MANUAL SLICES / WAVEFORM");
+            break;
+        case Page::Performance:
+            std::snprintf(title, sizeof(title), "PERFORMANCE / MACROS");
+            break;
+        }
+        return title;
+    }
+
+    const char* pageHeader() const noexcept
+    {
+        switch (page_) {
+        case Page::Phrase: return "ROW NOTE VEL CMD1 PARA CMD2 PARA PROB";
+        case Page::Chain: return "ROW PHRASE  TRANSPOSE";
+        case Page::Table: return "ROW CMD1 PARA   CMD2 PARA   CMD3 PARA";
+        case Page::Sample: return "ROW SAMPLE SETTING          VALUE";
+        case Page::Slices: return "ROW MARKER     CLICK WAVEFORM TO ADD/REMOVE";
+        case Page::Performance: return "ROW CONTROL                VALUE";
+        }
+        return "";
+    }
+
+    int pageColumnCount() const noexcept
+    {
+        switch (page_) {
+        case Page::Phrase: return 7;
+        case Page::Chain: return 2;
+        case Page::Table: return 6;
+        case Page::Sample:
+        case Page::Slices:
+        case Page::Performance: return 1;
+        }
+        return 1;
+    }
+
     bool tableRowPlaying(int row) const noexcept
     {
         return tablePlayheads_[0] == row || tablePlayheads_[1] == row ||
@@ -288,24 +450,37 @@ private:
 
     std::array<float, 2> selectionBounds() const noexcept
     {
-        static constexpr float phraseX[6] = {34, 94, 134, 182, 222, 278};
-        static constexpr float phraseW[6] = {28, 34, 38, 34, 38, 22};
+        static constexpr float phraseX[7] = {
+            34, 70, 96, 136, 184, 224, 280};
+        static constexpr float phraseW[7] = {
+            28, 20, 34, 38, 34, 38, 22};
+        static constexpr float chainX[2] = {36, 104};
+        static constexpr float chainW[2] = {22, 30};
         static constexpr float tableX[6] = {34, 74, 122, 162, 210, 250};
         static constexpr float tableW[6] = {34, 38, 34, 38, 34, 38};
-        return page_ == Page::Phrase
-            ? std::array<float, 2>{{phraseX[column_], phraseW[column_]}}
-            : std::array<float, 2>{{tableX[column_], tableW[column_]}};
+        if (page_ == Page::Phrase)
+            return {{phraseX[column_], phraseW[column_]}};
+        if (page_ == Page::Chain)
+            return {{chainX[column_], chainW[column_]}};
+        if (page_ == Page::Table)
+            return {{tableX[column_], tableW[column_]}};
+        return {{192, 70}};
     }
 
     int columnForX(float x) const noexcept
     {
-        const float* positions;
-        static constexpr float phrase[6] = {34, 94, 134, 182, 222, 278};
+        static constexpr float phrase[7] = {
+            34, 70, 96, 136, 184, 224, 280};
+        static constexpr float chain[2] = {36, 104};
         static constexpr float table[6] = {34, 74, 122, 162, 210, 250};
-        positions = page_ == Page::Phrase ? phrase : table;
+        const float* positions = page_ == Page::Phrase ? phrase :
+            page_ == Page::Chain ? chain :
+            page_ == Page::Table ? table : nullptr;
+        if (positions == nullptr) return 0;
+        const int count = pageColumnCount();
         int best = 0;
         float distance = std::abs(x - positions[0]);
-        for (int index = 1; index < 6; ++index) {
+        for (int index = 1; index < count; ++index) {
             const float candidate = std::abs(x - positions[index]);
             if (candidate < distance) {
                 distance = candidate;
@@ -318,20 +493,20 @@ private:
     piggy::host::CommandCell& selectedCommand() noexcept
     {
         if (page_ == Page::Phrase)
-            return phrase_[cursor_].commands[column_ < 3 ? 0 : 1];
+            return phrase_[cursor_].commands[column_ < 4 ? 0 : 1];
         return table_[cursor_].lanes[column_ / 2];
     }
 
     bool commandColumn() const noexcept
     {
-        if (page_ == Page::Phrase) return column_ == 1 || column_ == 3;
-        return (column_ & 1) == 0;
+        if (page_ == Page::Phrase) return column_ == 2 || column_ == 4;
+        return page_ == Page::Table && (column_ & 1) == 0;
     }
 
     bool parameterColumn() const noexcept
     {
-        if (page_ == Page::Phrase) return column_ == 2 || column_ == 4;
-        return (column_ & 1) == 1;
+        if (page_ == Page::Phrase) return column_ == 3 || column_ == 5;
+        return page_ == Page::Table && (column_ & 1) == 1;
     }
 
     void activateField()
@@ -341,6 +516,20 @@ private:
                 phrase_[cursor_].note = 48;
             else phrase_[cursor_].note = piggy::host::kNoNote;
             publishPhrase();
+        } else if (page_ == Page::Chain && column_ == 0) {
+            auto& cell = program_.chains[selectedChain_][cursor_];
+            cell.phrase = cell.phrase == piggy::host::kEmptyPartPhrase
+                ? 0 : piggy::host::kEmptyPartPhrase;
+            publishProgram();
+        } else if (page_ == Page::Sample) {
+            changeSampleValue(1);
+        } else if (page_ == Page::Slices) {
+            if (cursor_ < sampleEditor_.markerCount)
+                removeMarker(cursor_);
+            else
+                addMarker(sampleEditor_.frameCount / 2);
+        } else if (page_ == Page::Performance) {
+            changeValue(1);
         } else if (commandColumn()) {
             cycleCommand(1);
         } else {
@@ -356,10 +545,33 @@ private:
             else note = static_cast<std::uint8_t>(
                 std::clamp<int>(static_cast<int>(note) + amount, 0, 127));
             publishPhrase();
-        } else if (page_ == Page::Phrase && column_ == 5) {
+        } else if (page_ == Page::Phrase && column_ == 1) {
+            phrase_[cursor_].velocity = static_cast<std::uint8_t>(
+                std::clamp<int>(phrase_[cursor_].velocity + amount, 1, 127));
+            publishPhrase();
+        } else if (page_ == Page::Phrase && column_ == 6) {
             phrase_[cursor_].probability = static_cast<std::uint8_t>(
                 std::clamp<int>(phrase_[cursor_].probability + amount, 0, 255));
             publishPhrase();
+        } else if (page_ == Page::Chain) {
+            auto& cell = program_.chains[selectedChain_][cursor_];
+            if (column_ == 0) {
+                int phrase = cell.phrase == piggy::host::kEmptyPartPhrase
+                    ? (amount > 0 ? 0 : 15)
+                    : static_cast<int>(cell.phrase) + amount;
+                cell.phrase = static_cast<std::uint8_t>(
+                    std::clamp(phrase, 0, 15));
+            } else {
+                cell.transpose = static_cast<std::int8_t>(std::clamp<int>(
+                    static_cast<int>(cell.transpose) + amount, -48, 48));
+            }
+            publishProgram();
+        } else if (page_ == Page::Sample) {
+            changeSampleValue(amount);
+        } else if (page_ == Page::Slices) {
+            changeMarkerValue(amount);
+        } else if (page_ == Page::Performance) {
+            changePerformanceValue(amount);
         } else if (commandColumn()) {
             cycleCommand(amount);
         } else if (parameterColumn()) {
@@ -382,8 +594,26 @@ private:
     {
         if (page_ == Page::Phrase && column_ == 0) {
             phrase_[cursor_].note = piggy::host::kNoNote;
-        } else if (page_ == Page::Phrase && column_ == 5) {
+        } else if (page_ == Page::Phrase && column_ == 1) {
+            phrase_[cursor_].velocity = 100;
+        } else if (page_ == Page::Phrase && column_ == 6) {
             phrase_[cursor_].probability = 0xFF;
+        } else if (page_ == Page::Chain) {
+            if (column_ == 0)
+                program_.chains[selectedChain_][cursor_] = {};
+            else
+                program_.chains[selectedChain_][cursor_].transpose = 0;
+            publishProgram();
+            return;
+        } else if (page_ == Page::Sample) {
+            resetSampleValue();
+            return;
+        } else if (page_ == Page::Slices) {
+            if (cursor_ < sampleEditor_.markerCount) removeMarker(cursor_);
+            return;
+        } else if (page_ == Page::Performance) {
+            resetPerformanceValue();
+            return;
         } else if (parameterColumn()) {
             selectedCommand().parameter = 0;
         } else {
@@ -395,19 +625,268 @@ private:
     void publishCurrentPage()
     {
         if (page_ == Page::Phrase) publishPhrase();
-        else publishTable();
+        else if (page_ == Page::Table) publishTable();
     }
 
     void publishPhrase()
     {
-        const std::string encoded = piggy::host::encodePhrase(phrase_);
-        setState(PIGGY_STATE_PHRASE, encoded.c_str());
+        program_.phrases[selectedPhrase_] = phrase_;
+        publishProgram();
     }
 
     void publishTable()
     {
-        const std::string encoded = piggy::host::encodeTable(table_);
-        setState(PIGGY_STATE_TABLE, encoded.c_str());
+        program_.tables[selectedTable_] = table_;
+        publishProgram();
+    }
+
+    void publishProgram()
+    {
+        const std::string encoded = piggy::host::encodePartProgram(program_);
+        setState(PIGGY_STATE_PROGRAM, encoded.c_str());
+    }
+
+    void changeBank(int amount)
+    {
+        if (page_ == Page::Phrase) {
+            selectedPhrase_ = (selectedPhrase_ + amount + 16) & 0x0f;
+            setParameterValue(kPiggyParameterSelectedPhrase,
+                              static_cast<float>(selectedPhrase_));
+        } else if (page_ == Page::Chain) {
+            selectedChain_ = (selectedChain_ + amount + 16) & 0x0f;
+            setParameterValue(kPiggyParameterSelectedChain,
+                              static_cast<float>(selectedChain_));
+        } else if (page_ == Page::Table) {
+            selectedTable_ = (selectedTable_ + amount + 16) & 0x0f;
+            setParameterValue(kPiggyParameterSelectedTable,
+                              static_cast<float>(selectedTable_));
+        }
+        refreshSelectedViews();
+    }
+
+    void changePerformanceValue(int amount)
+    {
+        uint32_t parameter = kPiggyParameterLauncherMode;
+        float value = 0.0f;
+        float minimum = 0.0f;
+        float maximum = 1.0f;
+        float increment = 1.0f;
+        if (cursor_ <= 3) {
+            parameter = kPiggyParameterLauncherMode + cursor_;
+            value = performance_[cursor_];
+            maximum = cursor_ == 0 || cursor_ == 1 ? 2.0f :
+                cursor_ == 2 ? 3.0f : 112.0f;
+        } else if (cursor_ == 4) {
+            parameter = kPiggyParameterSelectedPhrase;
+            value = static_cast<float>(selectedPhrase_);
+            maximum = 15.0f;
+        } else if (cursor_ == 5) {
+            parameter = kPiggyParameterSelectedChain;
+            value = static_cast<float>(selectedChain_);
+            maximum = 15.0f;
+        } else if (cursor_ == 6) {
+            parameter = kPiggyParameterSelectedTable;
+            value = static_cast<float>(selectedTable_);
+            maximum = 15.0f;
+        } else if (cursor_ == 7) {
+            parameter = kPiggyParameterOutputMode;
+            value = static_cast<float>(outputMode_);
+            maximum = 2.0f;
+        } else {
+            parameter = kPiggyParameterMacro1 + (cursor_ - 8);
+            value = macros_[cursor_ - 8];
+            increment = 0.01f;
+        }
+        value = std::clamp(value + amount * increment, minimum, maximum);
+        setParameterValue(parameter, value);
+        parameterChanged(parameter, value);
+    }
+
+    void resetPerformanceValue()
+    {
+        static constexpr float defaults[16] = {
+            0.0f, 1.0f, 1.0f, 36.0f, 0.0f, 0.0f, 0.0f, 2.0f,
+            1.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f
+        };
+        const int saved = cursor_;
+        const float current = saved <= 3 ? performance_[saved] :
+            saved == 4 ? static_cast<float>(selectedPhrase_) :
+            saved == 5 ? static_cast<float>(selectedChain_) :
+            saved == 6 ? static_cast<float>(selectedTable_) :
+            saved == 7 ? static_cast<float>(outputMode_) : macros_[saved - 8];
+        const float increment = saved >= 8 ? 0.01f : 1.0f;
+        const int steps = static_cast<int>(std::lround(
+            (defaults[saved] - current) / increment));
+        changePerformanceValue(steps);
+    }
+
+    std::int64_t sampleEndFrame() const noexcept
+    {
+        return sampleEditor_.endFrame < 0
+            ? sampleEditor_.frameCount : sampleEditor_.endFrame;
+    }
+
+    void normalizeSampleEditor()
+    {
+        const std::int64_t frames = std::max<std::int64_t>(
+            0, sampleEditor_.frameCount);
+        sampleEditor_.startFrame = std::clamp<std::int64_t>(
+            sampleEditor_.startFrame, 0, frames);
+        std::int64_t end = sampleEditor_.endFrame < 0 ? frames :
+            std::clamp<std::int64_t>(sampleEditor_.endFrame, 0, frames);
+        end = std::max(end, sampleEditor_.startFrame);
+        if (sampleEditor_.endFrame >= 0) sampleEditor_.endFrame = end;
+        sampleEditor_.loopStartFrame = std::clamp<std::int64_t>(
+            sampleEditor_.loopStartFrame, sampleEditor_.startFrame, end);
+        std::uint8_t valid = 0;
+        std::int64_t previous = sampleEditor_.startFrame;
+        for (std::size_t index = 0; index < sampleEditor_.markerCount; ++index) {
+            const std::int64_t marker = sampleEditor_.markers[index];
+            if (marker > previous && marker < end) {
+                sampleEditor_.markers[valid++] = marker;
+                previous = marker;
+            }
+        }
+        sampleEditor_.markerCount = valid;
+        if (valid != 0) sampleEditor_.sliceCount = valid + 1;
+    }
+
+    void publishSampleEditor()
+    {
+        normalizeSampleEditor();
+        const std::string encoded = piggy::host::encodeSampleEditorState(
+            sampleEditor_);
+        setState(PIGGY_STATE_SAMPLE_EDITOR, encoded.c_str());
+    }
+
+    void changeSampleValue(int amount)
+    {
+        const std::int64_t frameStep = std::max<std::int64_t>(
+            1, sampleEditor_.frameCount / 256);
+        switch (cursor_) {
+        case 0: sampleEditor_.rootNote = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.rootNote + amount, 0, 127)); break;
+        case 1: sampleEditor_.fineTune = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.fineTune + amount, 0, 255)); break;
+        case 2: sampleEditor_.volume = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.volume + amount, 0, 255)); break;
+        case 3: sampleEditor_.pan = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.pan + amount, 0, 255)); break;
+        case 4: sampleEditor_.startFrame += amount * frameStep; break;
+        case 5: sampleEditor_.loopStartFrame += amount * frameStep; break;
+        case 6:
+            if (sampleEditor_.endFrame < 0)
+                sampleEditor_.endFrame = sampleEditor_.frameCount;
+            sampleEditor_.endFrame += amount * frameStep;
+            break;
+        case 7: sampleEditor_.loopMode = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.loopMode + amount, 0, 2)); break;
+        case 8:
+            sampleEditor_.markerCount = 0;
+            sampleEditor_.sliceCount = static_cast<std::uint8_t>(
+                std::clamp<int>(sampleEditor_.sliceCount + amount, 1, 255));
+            break;
+        case 9: sampleEditor_.filterCutoff = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.filterCutoff + amount, 0, 255)); break;
+        case 10: sampleEditor_.filterResonance = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.filterResonance + amount, 0, 255)); break;
+        case 11: sampleEditor_.crushBits = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.crushBits + amount, 1, 16)); break;
+        case 12: sampleEditor_.crushDrive = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.crushDrive + amount, 0, 255)); break;
+        case 13: sampleEditor_.echoSend = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.echoSend + amount, 0, 255)); break;
+        case 14: sampleEditor_.echoDelay = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.echoDelay + amount, 1, 255)); break;
+        case 15: sampleEditor_.echoFeedback = static_cast<std::uint8_t>(
+            std::clamp<int>(sampleEditor_.echoFeedback + amount, 0, 255)); break;
+        }
+        publishSampleEditor();
+    }
+
+    void resetSampleValue()
+    {
+        const auto defaults = piggy::host::makeDefaultSampleEditorState();
+        switch (cursor_) {
+        case 0: sampleEditor_.rootNote = defaults.rootNote; break;
+        case 1: sampleEditor_.fineTune = defaults.fineTune; break;
+        case 2: sampleEditor_.volume = defaults.volume; break;
+        case 3: sampleEditor_.pan = defaults.pan; break;
+        case 4: sampleEditor_.startFrame = 0; break;
+        case 5: sampleEditor_.loopStartFrame = 0; break;
+        case 6: sampleEditor_.endFrame = -1; break;
+        case 7: sampleEditor_.loopMode = 0; break;
+        case 8: sampleEditor_.sliceCount = 1; sampleEditor_.markerCount = 0; break;
+        case 9: sampleEditor_.filterCutoff = defaults.filterCutoff; break;
+        case 10: sampleEditor_.filterResonance = defaults.filterResonance; break;
+        case 11: sampleEditor_.crushBits = defaults.crushBits; break;
+        case 12: sampleEditor_.crushDrive = defaults.crushDrive; break;
+        case 13: sampleEditor_.echoSend = defaults.echoSend; break;
+        case 14: sampleEditor_.echoDelay = defaults.echoDelay; break;
+        case 15: sampleEditor_.echoFeedback = defaults.echoFeedback; break;
+        }
+        publishSampleEditor();
+    }
+
+    void removeMarker(std::size_t index)
+    {
+        if (index >= sampleEditor_.markerCount) return;
+        for (std::size_t move = index + 1;
+             move < sampleEditor_.markerCount; ++move)
+            sampleEditor_.markers[move - 1] = sampleEditor_.markers[move];
+        --sampleEditor_.markerCount;
+        sampleEditor_.sliceCount = std::max<int>(
+            1, sampleEditor_.markerCount + 1);
+        publishSampleEditor();
+    }
+
+    void addMarker(std::int64_t frame)
+    {
+        if (sampleEditor_.markerCount >= sampleEditor_.markers.size()) return;
+        const std::int64_t end = sampleEndFrame();
+        if (end <= sampleEditor_.startFrame + 1) return;
+        frame = std::clamp(frame, sampleEditor_.startFrame + 1, end - 1);
+        std::size_t insert = 0;
+        while (insert < sampleEditor_.markerCount &&
+               sampleEditor_.markers[insert] < frame) ++insert;
+        if (insert < sampleEditor_.markerCount &&
+            sampleEditor_.markers[insert] == frame) return;
+        for (std::size_t move = sampleEditor_.markerCount;
+             move > insert; --move)
+            sampleEditor_.markers[move] = sampleEditor_.markers[move - 1];
+        sampleEditor_.markers[insert] = frame;
+        ++sampleEditor_.markerCount;
+        sampleEditor_.sliceCount = sampleEditor_.markerCount + 1;
+        cursor_ = static_cast<int>(insert);
+        publishSampleEditor();
+    }
+
+    void toggleMarker(std::int64_t frame)
+    {
+        const std::int64_t tolerance = std::max<std::int64_t>(
+            1, sampleEditor_.frameCount / 100);
+        for (std::size_t index = 0; index < sampleEditor_.markerCount; ++index)
+            if (std::llabs(sampleEditor_.markers[index] - frame) <= tolerance) {
+                removeMarker(index);
+                return;
+            }
+        addMarker(frame);
+    }
+
+    void changeMarkerValue(int amount)
+    {
+        if (cursor_ >= sampleEditor_.markerCount) return;
+        const std::int64_t step = std::max<std::int64_t>(
+            1, sampleEditor_.frameCount / 256);
+        const std::int64_t minimum = cursor_ == 0
+            ? sampleEditor_.startFrame + 1
+            : sampleEditor_.markers[cursor_ - 1] + 1;
+        const std::int64_t maximum = cursor_ + 1 == sampleEditor_.markerCount
+            ? sampleEndFrame() - 1
+            : sampleEditor_.markers[cursor_ + 1] - 1;
+        sampleEditor_.markers[cursor_] = std::clamp(
+            sampleEditor_.markers[cursor_] + amount * step, minimum, maximum);
+        publishSampleEditor();
     }
 
     void drawPhraseRow(float offsetX, float offsetY, float scale,
@@ -417,7 +896,9 @@ private:
         const std::string note = noteName(phraseRow.note);
         drawTextPixels(offsetX, offsetY, scale, 36, y,
                        note.c_str(), kForeground);
-        drawTextPixels(offsetX, offsetY, scale, 72, y, "00", kDim);
+        char velocity[3]{};
+        std::snprintf(velocity, sizeof(velocity), "%02X", phraseRow.velocity);
+        drawTextPixels(offsetX, offsetY, scale, 72, y, velocity, kHighlight);
         drawCommand(offsetX, offsetY, scale, 96, 136, y,
                     phraseRow.commands[0]);
         drawCommand(offsetX, offsetY, scale, 184, 224, y,
@@ -427,6 +908,180 @@ private:
                       phraseRow.probability);
         drawTextPixels(offsetX, offsetY, scale, 280, y,
                        probability, kHighlight);
+    }
+
+    void drawChainRow(float offsetX, float offsetY, float scale,
+                      float y, int row)
+    {
+        const auto& cell = program_.chains[selectedChain_][row];
+        char phrase[3] = {'-', '-', '\0'};
+        if (cell.phrase != piggy::host::kEmptyPartPhrase)
+            std::snprintf(phrase, sizeof(phrase), "%02X", cell.phrase);
+        char transpose[5]{};
+        std::snprintf(transpose, sizeof(transpose), "%+03d",
+                      static_cast<int>(cell.transpose));
+        drawTextPixels(offsetX, offsetY, scale, 36, y, phrase,
+                       cell.phrase == piggy::host::kEmptyPartPhrase
+                           ? kDim : kForeground);
+        drawTextPixels(offsetX, offsetY, scale, 104, y, transpose, kHighlight);
+    }
+
+    void drawPerformanceRow(float offsetX, float offsetY, float scale,
+                            float y, int row)
+    {
+        static constexpr const char* labels[16] = {
+            "LAUNCHER", "NOTE OFF", "QUANTIZE", "BASE NOTE",
+            "EDIT PHRASE", "EDIT CHAIN", "EDIT TABLE", "OUTPUT",
+            "MACRO 1 LEVEL", "MACRO 2 PAN", "MACRO 3 PITCH",
+            "MACRO 4 CUTOFF", "MACRO 5 RESONANCE", "MACRO 6 CRUSH",
+            "MACRO 7 ECHO", "MACRO 8 REVERB"
+        };
+        char value[16]{};
+        if (row == 0) {
+            static constexpr const char* names[3] = {"FOLLOW", "PHRASE", "CHAIN"};
+            std::snprintf(value, sizeof(value), "%s",
+                names[std::clamp<int>(static_cast<int>(performance_[0]), 0, 2)]);
+        } else if (row == 1) {
+            static constexpr const char* names[3] = {"GATE", "LATCH", "ONESHOT"};
+            std::snprintf(value, sizeof(value), "%s",
+                names[std::clamp<int>(static_cast<int>(performance_[1]), 0, 2)]);
+        } else if (row == 2) {
+            static constexpr const char* names[4] = {"SLICE", "STEP", "BEAT", "BAR"};
+            std::snprintf(value, sizeof(value), "%s",
+                names[std::clamp<int>(static_cast<int>(performance_[2]), 0, 3)]);
+        } else if (row == 3) {
+            std::snprintf(value, sizeof(value), "%03d",
+                          static_cast<int>(performance_[3]));
+        } else if (row == 4) {
+            std::snprintf(value, sizeof(value), "%02X", selectedPhrase_);
+        } else if (row == 5) {
+            std::snprintf(value, sizeof(value), "%02X", selectedChain_);
+        } else if (row == 6) {
+            std::snprintf(value, sizeof(value), "%02X", selectedTable_);
+        } else if (row == 7) {
+            std::snprintf(value, sizeof(value), "%s", outputModeLabel());
+        } else {
+            std::snprintf(value, sizeof(value), "%03d",
+                static_cast<int>(std::lround(macros_[row - 8] * 100.0f)));
+        }
+        drawTextPixels(offsetX, offsetY, scale, 36, y, labels[row], kForeground);
+        drawTextPixels(offsetX, offsetY, scale, 192, y, value, kHighlight);
+    }
+
+    static std::uint16_t frameRatio(std::int64_t frame,
+                                    std::int64_t frames) noexcept
+    {
+        if (frames <= 0) return 0;
+        return static_cast<std::uint16_t>(std::clamp<std::int64_t>(
+            frame * 65535 / frames, 0, 65535));
+    }
+
+    void drawSampleRow(float offsetX, float offsetY, float scale,
+                       float y, int row)
+    {
+        static constexpr const char* labels[16] = {
+            "ROOT NOTE", "FINE TUNE", "VOLUME", "PAN", "START",
+            "LOOP START", "END", "LOOP MODE", "SLICES", "FILTER CUT",
+            "FILTER RES", "CRUSH BITS", "CRUSH DRIVE", "ECHO SEND",
+            "ECHO TIME", "ECHO FEEDBACK"
+        };
+        char value[16]{};
+        switch (row) {
+        case 0: std::snprintf(value, sizeof(value), "%s",
+                              noteName(sampleEditor_.rootNote).c_str()); break;
+        case 1: std::snprintf(value, sizeof(value), "%02X",
+                              sampleEditor_.fineTune); break;
+        case 2: std::snprintf(value, sizeof(value), "%02X",
+                              sampleEditor_.volume); break;
+        case 3: std::snprintf(value, sizeof(value), "%02X",
+                              sampleEditor_.pan); break;
+        case 4: std::snprintf(value, sizeof(value), "%04X", frameRatio(
+                              sampleEditor_.startFrame,
+                              sampleEditor_.frameCount)); break;
+        case 5: std::snprintf(value, sizeof(value), "%04X", frameRatio(
+                              sampleEditor_.loopStartFrame,
+                              sampleEditor_.frameCount)); break;
+        case 6:
+            if (sampleEditor_.endFrame < 0)
+                std::snprintf(value, sizeof(value), "FULL");
+            else
+                std::snprintf(value, sizeof(value), "%04X", frameRatio(
+                    sampleEditor_.endFrame, sampleEditor_.frameCount));
+            break;
+        case 7: {
+            static constexpr const char* modes[3] = {"ONESHOT", "LOOP", "PINGPONG"};
+            std::snprintf(value, sizeof(value), "%s", modes[
+                std::clamp<int>(sampleEditor_.loopMode, 0, 2)]);
+            break;
+        }
+        case 8: std::snprintf(value, sizeof(value), "%02X",
+                              sampleEditor_.sliceCount); break;
+        case 9: std::snprintf(value, sizeof(value), "%02X",
+                              sampleEditor_.filterCutoff); break;
+        case 10: std::snprintf(value, sizeof(value), "%02X",
+                               sampleEditor_.filterResonance); break;
+        case 11: std::snprintf(value, sizeof(value), "%02X",
+                               sampleEditor_.crushBits); break;
+        case 12: std::snprintf(value, sizeof(value), "%02X",
+                               sampleEditor_.crushDrive); break;
+        case 13: std::snprintf(value, sizeof(value), "%02X",
+                               sampleEditor_.echoSend); break;
+        case 14: std::snprintf(value, sizeof(value), "%02X",
+                               sampleEditor_.echoDelay); break;
+        case 15: std::snprintf(value, sizeof(value), "%02X",
+                               sampleEditor_.echoFeedback); break;
+        }
+        drawTextPixels(offsetX, offsetY, scale, 36, y, labels[row], kForeground);
+        drawTextPixels(offsetX, offsetY, scale, 192, y, value, kHighlight);
+    }
+
+    void drawSliceRow(float offsetX, float offsetY, float scale,
+                      float y, int row)
+    {
+        char label[12]{};
+        char value[8]{};
+        if (row < sampleEditor_.markerCount) {
+            std::snprintf(label, sizeof(label), "MARK %02X", row);
+            std::snprintf(value, sizeof(value), "%04X", frameRatio(
+                sampleEditor_.markers[row], sampleEditor_.frameCount));
+        } else if (row == 15) {
+            std::snprintf(label, sizeof(label), "COUNT");
+            std::snprintf(value, sizeof(value), "%02X",
+                          sampleEditor_.markerCount);
+        } else {
+            std::snprintf(label, sizeof(label), "--");
+            std::snprintf(value, sizeof(value), "----");
+        }
+        drawTextPixels(offsetX, offsetY, scale, 36, y, label,
+                       row < sampleEditor_.markerCount ? kForeground : kDim);
+        drawTextPixels(offsetX, offsetY, scale, 88, y, value,
+                       row < sampleEditor_.markerCount ? kHighlight : kDim);
+    }
+
+    void drawWaveform(float offsetX, float offsetY, float scale)
+    {
+        const float left = 110.0f;
+        const float width = 200.0f;
+        const float center = 121.0f;
+        const float height = 76.0f;
+        drawRect(offsetX, offsetY, scale, left, center - height,
+                 width, height * 2.0f, kDim, 0.08f);
+        const float binWidth = width / sampleEditor_.preview.size();
+        for (std::size_t bin = 0; bin < sampleEditor_.preview.size(); ++bin) {
+            const float peak = sampleEditor_.preview[bin] / 255.0f * height;
+            drawRect(offsetX, offsetY, scale,
+                     left + bin * binWidth, center - peak,
+                     std::max(1.0f / scale, binWidth), peak * 2.0f,
+                     kPlay, 0.55f);
+        }
+        if (sampleEditor_.frameCount <= 0) return;
+        for (std::size_t index = 0; index < sampleEditor_.markerCount; ++index) {
+            const float x = left + width * static_cast<float>(
+                sampleEditor_.markers[index]) /
+                static_cast<float>(sampleEditor_.frameCount);
+            drawRect(offsetX, offsetY, scale, x, center - height,
+                     1.0f, height * 2.0f, kCursor, 0.9f);
+        }
     }
 
     void drawTableRow(float offsetX, float offsetY, float scale,
@@ -500,17 +1155,29 @@ private:
         closePath();
     }
 
+    piggy::host::PartProgram program_;
     piggy::host::Phrase phrase_;
     piggy::host::Table table_ = piggy::host::makeDefaultTable();
+    piggy::host::SampleEditorState sampleEditor_ =
+        piggy::host::makeDefaultSampleEditorState();
     int cursor_ = 0;
     int column_ = 0;
     int playhead_ = 0;
     int outputMode_ = kPiggyOutputHybrid;
     std::array<int, 3> tablePlayheads_{{0, 0, 0}};
     Page page_ = Page::Phrase;
+    int selectedPhrase_ = 0;
+    int selectedChain_ = 0;
+    int selectedTable_ = 0;
+    int activePhrase_ = 0;
+    int activeChainRow_ = 0;
+    std::array<float, 4> performance_{{0.0f, 1.0f, 1.0f, 36.0f}};
+    std::array<float, 8> macros_{{1.0f, 0.5f, 0.5f, 0.5f,
+                                  0.5f, 0.5f, 0.5f, 0.5f}};
     std::string sampleName_ = "NO SAMPLE";
     std::string projectName_ = "NO PROJECT";
     bool projectMode_ = false;
+    std::uint32_t gamepadState_ = 0;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PiggyUI)
 };

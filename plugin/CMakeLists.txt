@@ -3,8 +3,11 @@ set(PIGGY_HOST_CORE_SOURCES
     src/core/CommandState.cpp
     src/core/HostTransport.cpp
     src/core/InstrumentEffects.cpp
+    src/core/PartLauncher.cpp
+    src/core/PartProgram.cpp
     src/core/PhraseState.cpp
     src/core/ProjectEngine.cpp
+    src/core/SampleEditorState.cpp
     src/core/SampleVoice.cpp
     src/core/TablePlayback.cpp
     src/core/TrackEffects.cpp
@@ -24,18 +27,27 @@ target_link_libraries(piggy_host_core PUBLIC LibXml2::LibXml2)
 target_compile_features(piggy_host_core PUBLIC cxx_std_17)
 
 if(PIGGY_BUILD_PLUGIN)
+    set(PIGGY_UI_SOURCES src/PiggyUI.cpp)
+    if(APPLE)
+        list(APPEND PIGGY_UI_SOURCES src/platform/GamepadBridge.mm)
+    else()
+        list(APPEND PIGGY_UI_SOURCES src/platform/GamepadBridgeStub.cpp)
+    endif()
     dpf_add_plugin(Piggy
         TARGETS vst3
         USE_FILE_BROWSER
         FILES_DSP
             src/PiggyPlugin.cpp
         FILES_UI
-            src/PiggyUI.cpp)
+            ${PIGGY_UI_SOURCES})
 
     target_include_directories(Piggy PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_SOURCE_DIR}/sources")
     target_link_libraries(Piggy PUBLIC piggy_host_core)
+    if(APPLE)
+        target_link_libraries(Piggy PUBLIC "-framework GameController")
+    endif()
 
     if(APPLE)
         # DPF's generic bundle metadata carries DPF's identifier. Replace it
@@ -66,6 +78,9 @@ if(PIGGY_BUILD_TESTS)
     target_sources(piggy_host_core_tests PRIVATE tests/InstrumentEffectsTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/ProjectCodecTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/PartCompilerTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/PartProgramTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/PartLauncherTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/SampleEditorStateTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/ProjectSequencerTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/ProjectEngineTests.cpp)
     target_link_libraries(piggy_host_core_tests PRIVATE piggy_host_core)

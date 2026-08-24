@@ -3,8 +3,11 @@
 
 #include "core/HostTransport.hpp"
 #include "core/InstrumentEffects.hpp"
+#include "core/PartLauncher.hpp"
+#include "core/PartProgram.hpp"
 #include "core/PhraseState.hpp"
 #include "core/ProjectEngine.hpp"
+#include "core/SampleEditorState.hpp"
 #include "core/SampleVoice.hpp"
 #include "core/TablePlayback.hpp"
 #include "core/TrackEffects.hpp"
@@ -40,6 +43,19 @@ public:
         parameters_[kPiggyParameterTableLane1].store(0.0f);
         parameters_[kPiggyParameterTableLane2].store(0.0f);
         parameters_[kPiggyParameterTableLane3].store(0.0f);
+        parameters_[kPiggyParameterSelectedPhrase].store(0.0f);
+        parameters_[kPiggyParameterSelectedChain].store(0.0f);
+        parameters_[kPiggyParameterSelectedTable].store(0.0f);
+        parameters_[kPiggyParameterLauncherMode].store(0.0f);
+        parameters_[kPiggyParameterGateMode].store(1.0f);
+        parameters_[kPiggyParameterLaunchQuantize].store(1.0f);
+        parameters_[kPiggyParameterTriggerBaseNote].store(36.0f);
+        for (uint32_t index = kPiggyParameterMacro1;
+             index <= kPiggyParameterMacro8; ++index)
+            parameters_[index].store(index == kPiggyParameterMacro1
+                ? 1.0f : 0.5f);
+        parameters_[kPiggyParameterActivePhrase].store(0.0f);
+        parameters_[kPiggyParameterActiveChainRow].store(0.0f);
         sampleRateChanged(getSampleRate());
         resetSampleSettings();
     }
@@ -65,7 +81,7 @@ protected:
 
     const char* getLicense() const override { return "GPL-3.0"; }
 
-    uint32_t getVersion() const override { return d_version(0, 1, 0); }
+    uint32_t getVersion() const override { return d_version(0, 2, 0); }
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override
     {
@@ -159,6 +175,116 @@ protected:
             parameter.ranges.max = 15.0f;
             parameter.ranges.def = 0.0f;
             break;
+        case kPiggyParameterSelectedPhrase:
+        case kPiggyParameterSelectedChain:
+        case kPiggyParameterSelectedTable:
+            parameter.hints = kParameterIsAutomatable | kParameterIsInteger;
+            parameter.name = index == kPiggyParameterSelectedPhrase
+                ? "Phrase" : index == kPiggyParameterSelectedChain
+                ? "Chain" : "Table";
+            parameter.symbol = index == kPiggyParameterSelectedPhrase
+                ? "phrase" : index == kPiggyParameterSelectedChain
+                ? "chain" : "table";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 15.0f;
+            parameter.ranges.def = 0.0f;
+            break;
+        case kPiggyParameterLauncherMode: {
+            parameter.hints = kParameterIsAutomatable | kParameterIsInteger;
+            parameter.name = "Launcher";
+            parameter.symbol = "launcher";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 2.0f;
+            parameter.ranges.def = 0.0f;
+            parameter.enumValues.count = 3;
+            parameter.enumValues.restrictedMode = true;
+            auto* values = new ParameterEnumerationValue[3];
+            parameter.enumValues.values = values;
+            values[0] = {0.0f, "Follow"};
+            values[1] = {1.0f, "Phrase"};
+            values[2] = {2.0f, "Chain"};
+            break;
+        }
+        case kPiggyParameterGateMode: {
+            parameter.hints = kParameterIsAutomatable | kParameterIsInteger;
+            parameter.name = "Note-off";
+            parameter.symbol = "note_off";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 2.0f;
+            parameter.ranges.def = 1.0f;
+            parameter.enumValues.count = 3;
+            parameter.enumValues.restrictedMode = true;
+            auto* values = new ParameterEnumerationValue[3];
+            parameter.enumValues.values = values;
+            values[0] = {0.0f, "Gate"};
+            values[1] = {1.0f, "Latch"};
+            values[2] = {2.0f, "One shot"};
+            break;
+        }
+        case kPiggyParameterLaunchQuantize: {
+            parameter.hints = kParameterIsAutomatable | kParameterIsInteger;
+            parameter.name = "Launch quantize";
+            parameter.symbol = "launch_quantize";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 3.0f;
+            parameter.ranges.def = 1.0f;
+            parameter.enumValues.count = 4;
+            parameter.enumValues.restrictedMode = true;
+            auto* values = new ParameterEnumerationValue[4];
+            parameter.enumValues.values = values;
+            values[0] = {0.0f, "Slice"};
+            values[1] = {1.0f, "Step"};
+            values[2] = {2.0f, "Beat"};
+            values[3] = {3.0f, "Bar"};
+            break;
+        }
+        case kPiggyParameterTriggerBaseNote:
+            parameter.hints = kParameterIsAutomatable | kParameterIsInteger;
+            parameter.name = "Trigger base";
+            parameter.symbol = "trigger_base";
+            parameter.unit = "note";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 112.0f;
+            parameter.ranges.def = 36.0f;
+            break;
+        case kPiggyParameterMacro1:
+        case kPiggyParameterMacro2:
+        case kPiggyParameterMacro3:
+        case kPiggyParameterMacro4:
+        case kPiggyParameterMacro5:
+        case kPiggyParameterMacro6:
+        case kPiggyParameterMacro7:
+        case kPiggyParameterMacro8: {
+            static constexpr const char* names[8] = {
+                "Level", "Pan", "Pitch", "Cutoff", "Resonance",
+                "Crusher", "Echo", "Reverb"
+            };
+            static constexpr const char* symbols[8] = {
+                "macro_level", "macro_pan", "macro_pitch", "macro_cutoff",
+                "macro_resonance", "macro_crusher", "macro_echo",
+                "macro_reverb"
+            };
+            const uint32_t macro = index - kPiggyParameterMacro1;
+            parameter.hints = kParameterIsAutomatable;
+            parameter.name = String("Macro ") + String(macro + 1) +
+                String(" ") + String(names[macro]);
+            parameter.symbol = symbols[macro];
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 1.0f;
+            parameter.ranges.def = macro == 0 ? 1.0f : 0.5f;
+            break;
+        }
+        case kPiggyParameterActivePhrase:
+        case kPiggyParameterActiveChainRow:
+            parameter.hints = kParameterIsOutput | kParameterIsInteger;
+            parameter.name = index == kPiggyParameterActivePhrase
+                ? "Active phrase" : "Active chain row";
+            parameter.symbol = index == kPiggyParameterActivePhrase
+                ? "active_phrase" : "active_chain_row";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 15.0f;
+            parameter.ranges.def = 0.0f;
+            break;
         }
     }
 
@@ -171,7 +297,11 @@ protected:
     void setParameterValue(uint32_t index, float value) override
     {
         if (index >= kPiggyParameterCount ||
-            index >= kPiggyParameterPlayhead) {
+            index == kPiggyParameterPlayhead ||
+            (index >= kPiggyParameterTableLane1 &&
+             index <= kPiggyParameterTableLane3) ||
+            index == kPiggyParameterActivePhrase ||
+            index == kPiggyParameterActiveChainRow) {
             return;
         }
         parameters_[index].store(value, std::memory_order_relaxed);
@@ -225,20 +355,47 @@ protected:
             state.hints = kStateIsHostWritable;
             state.defaultValue = "part";
             break;
+        case kPiggyStateProgram:
+            state.key = PIGGY_STATE_PROGRAM;
+            state.label = "Piggy phrase chain and table bank";
+            state.hints = kStateIsHostWritable;
+            state.defaultValue = piggy::host::encodePartProgram(
+                piggy::host::makeDefaultPartProgram()).c_str();
+            break;
+        case kPiggyStateSampleEditor:
+            state.key = PIGGY_STATE_SAMPLE_EDITOR;
+            state.label = "Piggy sample editor";
+            state.hints = kStateIsHostWritable;
+            state.defaultValue = piggy::host::encodeSampleEditorState(
+                piggy::host::makeDefaultSampleEditorState()).c_str();
+            break;
         }
     }
 
     String getState(const char* key) const override
     {
-        if (std::strcmp(key, PIGGY_STATE_PHRASE) == 0)
-            return String(phrase_.encode().c_str());
+        if (std::strcmp(key, PIGGY_STATE_PROGRAM) == 0)
+            return String(program_.encode().c_str());
+        if (std::strcmp(key, PIGGY_STATE_SAMPLE_EDITOR) == 0)
+            return String(piggy::host::encodeSampleEditorState(
+                currentSampleEditorState()).c_str());
+        if (std::strcmp(key, PIGGY_STATE_PHRASE) == 0) {
+            const std::size_t index = selectedIndex(
+                kPiggyParameterSelectedPhrase);
+            return String(piggy::host::encodePhrase(
+                program_.snapshot().phrases[index]).c_str());
+        }
         const std::lock_guard<std::mutex> lock(sampleStateMutex_);
         if (std::strcmp(key, PIGGY_STATE_SAMPLE_PATH) == 0)
             return String(samplePath_.c_str());
         if (std::strcmp(key, PIGGY_STATE_SAMPLE_BLOB) == 0)
             return String(sampleBlob_.c_str());
-        if (std::strcmp(key, PIGGY_STATE_TABLE) == 0)
-            return String(table_.encode().c_str());
+        if (std::strcmp(key, PIGGY_STATE_TABLE) == 0) {
+            const std::size_t index = selectedIndex(
+                kPiggyParameterSelectedTable);
+            return String(piggy::host::encodeTable(
+                program_.snapshot().tables[index]).c_str());
+        }
         if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0)
             return String(projectPath_.c_str());
         if (std::strcmp(key, PIGGY_STATE_PROJECT_BLOB) == 0)
@@ -254,8 +411,24 @@ protected:
     void setState(const char* key, const char* value) override
     {
         if (value == nullptr) return;
+        if (std::strcmp(key, PIGGY_STATE_PROGRAM) == 0) {
+            program_.storeEncoded(value);
+            return;
+        }
+        if (std::strcmp(key, PIGGY_STATE_SAMPLE_EDITOR) == 0) {
+            piggy::host::SampleEditorState decoded;
+            if (piggy::host::decodeSampleEditorState(value, decoded))
+                applySampleEditorState(decoded);
+            return;
+        }
         if (std::strcmp(key, PIGGY_STATE_PHRASE) == 0) {
-            phrase_.storeEncoded(value);
+            piggy::host::Phrase decoded;
+            if (piggy::host::decodePhrase(value, decoded)) {
+                piggy::host::PartProgram edited = program_.snapshot();
+                edited.phrases[selectedIndex(
+                    kPiggyParameterSelectedPhrase)] = decoded;
+                program_.store(edited);
+            }
             return;
         }
         if (std::strcmp(key, PIGGY_STATE_SAMPLE_PATH) == 0) {
@@ -264,8 +437,15 @@ protected:
         }
         if (std::strcmp(key, PIGGY_STATE_SAMPLE_BLOB) == 0)
             loadSampleBlob(value);
-        else if (std::strcmp(key, PIGGY_STATE_TABLE) == 0)
-            table_.storeEncoded(value);
+        else if (std::strcmp(key, PIGGY_STATE_TABLE) == 0) {
+            piggy::host::Table decoded;
+            if (piggy::host::decodeTable(value, decoded)) {
+                piggy::host::PartProgram edited = program_.snapshot();
+                edited.tables[selectedIndex(kPiggyParameterSelectedTable)] =
+                    decoded;
+                program_.store(edited);
+            }
+        }
         else if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0)
             loadProjectPath(value);
         else if (std::strcmp(key, PIGGY_STATE_PROJECT_BLOB) == 0)
@@ -303,6 +483,7 @@ protected:
         instrumentEffects_.reset();
         activeMidiNote_ = -1;
         triggerTranspose_ = 0;
+        launcher_.reset();
         randomState_ = 0x6D2B79F5U;
         tablePlayback_.reset();
         resetCommandState();
@@ -313,6 +494,7 @@ protected:
     {
         sampleVoice_.stop();
         activeMidiNote_ = -1;
+        launcher_.stop();
         transport_.reset();
     }
 
@@ -361,6 +543,7 @@ protected:
                 std::memory_order_relaxed)));
         const bool audioEnabled = outputMode != kPiggyOutputMidi;
         const bool midiEnabled = outputMode != kPiggyOutputAudio;
+        if (!fullProject) applyHostMacros();
 
         if ((!position.playing || !midiEnabled) && activeMidiNote_ >= 0) {
             sendNote(false, activeMidiNote_, 0, 0);
@@ -384,6 +567,16 @@ protected:
                         fullProject);
             renderedUntil = nextFrame;
 
+            while (midiIndex < midiEventCount && midiFrame == nextFrame) {
+                if (!fullProject)
+                    handleMidiInput(midiEvents[midiIndex], audioEnabled,
+                                    midiEnabled);
+                ++midiIndex;
+                if (midiIndex >= midiEventCount ||
+                    std::min(midiEvents[midiIndex].frame, frames) != nextFrame)
+                    break;
+            }
+
             if (hasBoundary && boundaryFrame == nextFrame) {
                 if (fullProject) {
                     const piggy::audio::ProjectEngineTick tick =
@@ -396,17 +589,10 @@ protected:
                     parameters_[kPiggyParameterPlayhead].store(
                         projectEngine_.position(0).phraseRow,
                         std::memory_order_relaxed);
-                } else if (boundary.startsStep())
-                    startPhraseStep(boundary, midiEnabled, audioEnabled);
-                if (!fullProject) processTableTick(audioEnabled);
+                } else {
+                    processPartSlice(boundary, midiEnabled, audioEnabled);
+                }
                 hasBoundary = transport_.nextBoundary(boundary);
-            }
-            while (midiIndex < midiEventCount && midiFrame == nextFrame) {
-                if (!fullProject)
-                    handleMidiInput(midiEvents[midiIndex], audioEnabled);
-                ++midiIndex;
-                if (midiIndex < midiEventCount)
-                    break;
             }
         }
 
@@ -414,6 +600,97 @@ protected:
     }
 
 private:
+    float macroValue(uint32_t index) const noexcept
+    {
+        return std::clamp(parameters_[index].load(
+            std::memory_order_relaxed), 0.0f, 1.0f);
+    }
+
+    static bool macroMoved(float value) noexcept
+    {
+        return std::abs(value - 0.5f) > 0.0001f;
+    }
+
+    void applyHostMacros() noexcept
+    {
+        const float level = macroValue(kPiggyParameterMacro1);
+        sampleVoice_.setVolume(static_cast<std::uint8_t>(std::lround(
+            commandVolume_ * level)));
+
+        const float pan = macroValue(kPiggyParameterMacro2);
+        if (macroMoved(pan))
+            sampleVoice_.setPan(static_cast<std::uint8_t>(std::lround(
+                pan * 255.0f)));
+
+        const float pitch = macroValue(kPiggyParameterMacro3);
+        if (macroMoved(pitch) && currentPitchBase_ >= 0)
+            sampleVoice_.setPitch(static_cast<std::uint8_t>(std::clamp(
+                currentPitchBase_ + static_cast<int>(std::lround(
+                    (pitch - 0.5f) * 48.0f)), 0, 127)));
+
+        piggy::host::CommandCell command;
+        const float cutoff = macroValue(kPiggyParameterMacro4);
+        if (macroMoved(cutoff)) {
+            command = {'F', 'C', 'U', 'T', static_cast<std::uint16_t>(
+                std::lround(cutoff * 255.0f))};
+            instrumentEffects_.processCommand(command);
+        }
+        const float resonance = macroValue(kPiggyParameterMacro5);
+        if (macroMoved(resonance)) {
+            command = {'F', 'R', 'E', 'S', static_cast<std::uint16_t>(
+                std::lround(resonance * 255.0f))};
+            instrumentEffects_.processCommand(command);
+        }
+        const float crusher = macroValue(kPiggyParameterMacro6);
+        if (macroMoved(crusher)) {
+            const int bits = std::clamp<int>(
+                1 + static_cast<int>(std::lround(crusher * 15.0f)), 1, 16);
+            command = {'C', 'R', 'S', 'H', static_cast<std::uint16_t>(bits)};
+            instrumentEffects_.processCommand(command);
+        }
+        const float echo = macroValue(kPiggyParameterMacro7);
+        if (macroMoved(echo)) {
+            command = {'E', 'C', 'H', 'O', static_cast<std::uint16_t>(
+                std::lround(echo * 255.0f))};
+            trackEffects_.processCommand(command);
+        }
+        const float reverb = macroValue(kPiggyParameterMacro8);
+        if (macroMoved(reverb)) {
+            command = {'R', 'V', 'R', 'B', static_cast<std::uint16_t>(
+                std::lround(reverb * 255.0f))};
+            trackEffects_.processCommand(command);
+        }
+    }
+
+    std::size_t selectedIndex(uint32_t parameter) const noexcept
+    {
+        return static_cast<std::size_t>(std::clamp<int>(
+            static_cast<int>(std::lround(parameters_[parameter].load(
+                std::memory_order_relaxed))), 0, 15));
+    }
+
+    piggy::host::PartLaunchConfig launchConfig() const noexcept
+    {
+        piggy::host::PartLaunchConfig config;
+        config.mode = static_cast<piggy::host::PartLaunchMode>(
+            std::clamp<int>(static_cast<int>(std::lround(
+                parameters_[kPiggyParameterLauncherMode].load(
+                    std::memory_order_relaxed))), 0, 2));
+        config.gate = static_cast<piggy::host::PartGateMode>(
+            std::clamp<int>(static_cast<int>(std::lround(
+                parameters_[kPiggyParameterGateMode].load(
+                    std::memory_order_relaxed))), 0, 2));
+        config.quantize = static_cast<piggy::host::PartLaunchQuantize>(
+            std::clamp<int>(static_cast<int>(std::lround(
+                parameters_[kPiggyParameterLaunchQuantize].load(
+                    std::memory_order_relaxed))), 0, 3));
+        config.selectedPhrase = static_cast<std::uint8_t>(selectedIndex(
+            kPiggyParameterSelectedPhrase));
+        config.selectedChain = static_cast<std::uint8_t>(selectedIndex(
+            kPiggyParameterSelectedChain));
+        return config;
+    }
+
     bool passesProbability(std::uint8_t probability) noexcept
     {
         if (probability >= 0xFF) return true;
@@ -426,37 +703,96 @@ private:
         return (value & 0xFFU) < probability;
     }
 
-    void handleMidiInput(const MidiEvent& event, bool audioEnabled) noexcept
+    void handleMidiInput(const MidiEvent& event, bool audioEnabled,
+                         bool midiEnabled) noexcept
     {
         if (event.size < 3 || event.size > 3) return;
         const std::uint8_t status = event.data[0] & 0xF0;
         const int note = event.data[1] & 0x7F;
         const int velocity = event.data[2] & 0x7F;
+        const piggy::host::PartLaunchConfig config = launchConfig();
+        const int baseNote = std::clamp<int>(static_cast<int>(std::lround(
+            parameters_[kPiggyParameterTriggerBaseNote].load(
+                std::memory_order_relaxed))), 0, 112);
+        const bool launchNote = config.mode != piggy::host::PartLaunchMode::Follow &&
+            note >= baseNote && note < baseNote + 16;
         if (status == 0x90 && velocity > 0) {
-            triggerTranspose_ = note - 60;
-            auditionMidiNote_ = note;
-            if (audioEnabled) startSample(note, velocity);
+            if (launchNote) {
+                launcher_.requestLaunch(static_cast<std::uint8_t>(
+                    note - baseNote), static_cast<std::uint8_t>(velocity),
+                    config.gate);
+            } else {
+                triggerTranspose_ = note - 60;
+                auditionMidiNote_ = note;
+                if (audioEnabled) startSample(note, velocity);
+            }
         } else if ((status == 0x80 ||
-                    (status == 0x90 && velocity == 0)) &&
-                   note == auditionMidiNote_) {
-            auditionMidiNote_ = -1;
-            if (!transportPlaying_) sampleVoice_.stop();
+                    (status == 0x90 && velocity == 0))) {
+            if (launchNote) {
+                launcher_.release(static_cast<std::uint8_t>(note - baseNote),
+                                  config.gate);
+                if (!launcher_.running()) {
+                    sampleVoice_.stop();
+                    if (midiEnabled && activeMidiNote_ >= 0)
+                        sendNote(false, activeMidiNote_, 0, event.frame);
+                    activeMidiNote_ = -1;
+                }
+            } else if (note == auditionMidiNote_) {
+                auditionMidiNote_ = -1;
+                if (!transportPlaying_) sampleVoice_.stop();
+            }
         }
     }
 
-    void startPhraseStep(const piggy::host::SliceBoundary& boundary,
+    void processPartSlice(const piggy::host::SliceBoundary& boundary,
+                          bool midiEnabled, bool audioEnabled) noexcept
+    {
+        const piggy::host::PartLaunchConfig config = launchConfig();
+        const piggy::host::PartStep step = launcher_.processSlice(
+            boundary.absoluteSlice, config, program_);
+        if (step.valid) {
+            if (step.launched) {
+                tablePlayback_.reset();
+                activeTableIndex_ = static_cast<std::uint8_t>(selectedIndex(
+                    kPiggyParameterSelectedTable));
+            }
+            parameters_[kPiggyParameterActivePhrase].store(step.phrase,
+                std::memory_order_relaxed);
+            parameters_[kPiggyParameterActiveChainRow].store(step.chainRow,
+                std::memory_order_relaxed);
+            startPhraseStep(step, boundary.frameOffset,
+                            midiEnabled, audioEnabled);
+        }
+
+        if (config.mode == piggy::host::PartLaunchMode::Follow) {
+            const std::uint8_t selected = static_cast<std::uint8_t>(
+                selectedIndex(kPiggyParameterSelectedTable));
+            if (selected != activeTableIndex_) {
+                activeTableIndex_ = selected;
+                tablePlayback_.reset();
+            }
+        }
+        if (config.mode == piggy::host::PartLaunchMode::Follow ||
+            launcher_.running()) {
+            processTableTick(audioEnabled);
+        }
+    }
+
+    void startPhraseStep(const piggy::host::PartStep& step,
+                         std::uint32_t frameOffset,
                          bool midiEnabled, bool audioEnabled) noexcept
     {
         parameters_[kPiggyParameterPlayhead].store(
-            static_cast<float>(boundary.phraseStep),
+            static_cast<float>(step.row),
             std::memory_order_relaxed);
 
         if (activeMidiNote_ >= 0) {
-            sendNote(false, activeMidiNote_, 0, boundary.frameOffset);
+            sendNote(false, activeMidiNote_, 0, frameOffset);
             activeMidiNote_ = -1;
         }
 
-        const piggy::host::PhraseRow row = phrase_.row(boundary.phraseStep);
+        const piggy::host::PhraseRow row = program_.phraseRow(
+            step.phrase, step.row);
         std::uint8_t probability = row.probability;
         for (const piggy::host::CommandCell& command : row.commands)
             if (command.is("PROB"))
@@ -469,16 +805,18 @@ private:
                     std::memory_order_relaxed)));
             const int note = std::clamp<int>(
                 static_cast<int>(row.note) + parameterTranspose +
-                    triggerTranspose_,
+                    triggerTranspose_ + step.transpose,
                 0, 127);
+            const int velocity = std::clamp<int>(
+                static_cast<int>(row.velocity) * step.velocity / 127, 1, 127);
 
             if (midiEnabled) {
-                sendNote(true, note, row.velocity, boundary.frameOffset);
+                sendNote(true, note, velocity, frameOffset);
                 activeMidiNote_ = note;
             }
 
             if (audioEnabled)
-                startSample(note, row.velocity);
+                startSample(note, velocity);
         }
 
         for (const piggy::host::CommandCell& command : row.commands)
@@ -513,15 +851,20 @@ private:
     {
         if (boundSample_ == nullptr) return;
         piggy::audio::SampleVoiceTrigger trigger;
-        trigger.midiNote = static_cast<std::uint8_t>(std::clamp(note, 0, 127));
+        const int macroPitch = static_cast<int>(std::lround(
+            (macroValue(kPiggyParameterMacro3) - 0.5f) * 48.0f));
+        trigger.midiNote = static_cast<std::uint8_t>(std::clamp(
+            note + macroPitch, 0, 127));
         trigger.instrumentRootNote = sampleRootNote_.load(
             std::memory_order_relaxed);
         trigger.fineTune = static_cast<std::uint8_t>(sampleFineTune_.load(
             std::memory_order_relaxed));
-        trigger.pan = cleanStart
-            ? static_cast<std::uint8_t>(samplePan_.load(
-                  std::memory_order_relaxed))
-            : commandPan_;
+        const int basePan = cleanStart
+            ? samplePan_.load(std::memory_order_relaxed) : commandPan_;
+        trigger.pan = static_cast<std::uint8_t>(std::clamp(
+            basePan + static_cast<int>(std::lround(
+                (macroValue(kPiggyParameterMacro2) - 0.5f) * 255.0f)),
+            0, 255));
         if (cleanStart) {
             const float level = std::clamp(
                 parameters_[kPiggyParameterLevel].load(
@@ -530,7 +873,8 @@ private:
                 std::memory_order_relaxed) / 255.0f;
             trigger.volume = static_cast<std::uint8_t>(std::lround(
                 level * instrumentVolume *
-                (static_cast<float>(velocity) / 127.0f) * 255.0f));
+                (static_cast<float>(velocity) / 127.0f) *
+                macroValue(kPiggyParameterMacro1) * 255.0f));
         } else {
             trigger.volume = commandVolume_;
         }
@@ -550,7 +894,8 @@ private:
             const std::int64_t configuredEnd = trigger.endFrame < 0
                 ? boundSample_->frameCount : trigger.endFrame;
             if (markerCount > 0) {
-                trigger.startFrame = note == 0 ? 0 :
+                const std::int64_t configuredStart = trigger.startFrame;
+                trigger.startFrame = note == 0 ? configuredStart :
                     sampleMarkers_[static_cast<std::size_t>(note - 1)].load(
                         std::memory_order_relaxed);
                 trigger.loopStartFrame = trigger.startFrame;
@@ -571,6 +916,7 @@ private:
         if (sampleVoice_.start(trigger)) {
             if (cleanStart) {
                 currentSampleNote_ = note;
+                currentPitchBase_ = slices > 1 ? 60 : note;
                 currentVelocity_ = velocity;
                 commandVolume_ = trigger.volume;
                 commandPan_ = trigger.pan;
@@ -585,6 +931,7 @@ private:
                     static_cast<std::uint8_t>(sampleEchoDelay_.load()),
                     static_cast<std::uint8_t>(sampleEchoFeedback_.load()),
                     sampleEchoPingPong_.load());
+                applyHostMacros();
             }
         }
     }
@@ -618,9 +965,9 @@ private:
             commandPan_ = low;
             sampleVoice_.setPan(low);
         } else if (command.is("PTCH")) {
-            if (currentSampleNote_ >= 0)
+            if (currentPitchBase_ >= 0)
                 sampleVoice_.setPitch(static_cast<std::uint8_t>(std::clamp(
-                    currentSampleNote_ + signedByte(low), 0, 127)));
+                    currentPitchBase_ + signedByte(low), 0, 127)));
         } else if (command.is("PLOF")) {
             const double chunk = sampleVoice_.sampleFrameCount() / 256.0;
             if (high != 0) sampleVoice_.seekFrame(chunk * high);
@@ -644,6 +991,7 @@ private:
             arpeggio_ = command.parameter;
             arpeggioPosition_ = 0;
         } else if (command.is("TABL")) {
+            activeTableIndex_ = low & 0x0f;
             tablePlayback_.reset();
         } else if (command.is("STOP")) {
             sampleVoice_.stop();
@@ -652,7 +1000,8 @@ private:
 
     void processTableTick(bool audioEnabled) noexcept
     {
-        const piggy::host::TableTick tick = tablePlayback_.process(table_);
+        const piggy::host::TableTick tick = tablePlayback_.process(
+            program_.table(activeTableIndex_));
         parameters_[kPiggyParameterTableLane1].store(tick.rows[0],
             std::memory_order_relaxed);
         parameters_[kPiggyParameterTableLane2].store(tick.rows[1],
@@ -662,11 +1011,11 @@ private:
         for (const piggy::host::CommandCell& command : tick.commands)
             processTrackerCommand(command, audioEnabled);
 
-        if (arpeggio_ != 0 && currentSampleNote_ >= 0) {
+        if (arpeggio_ != 0 && currentPitchBase_ >= 0) {
             const unsigned shift = (3 - (arpeggioPosition_ & 3U)) * 4;
             const int semitones = (arpeggio_ >> shift) & 0x0F;
             sampleVoice_.setPitch(static_cast<std::uint8_t>(std::clamp(
-                currentSampleNote_ + semitones, 0, 127)));
+                currentPitchBase_ + semitones, 0, 127)));
             arpeggioPosition_ = (arpeggioPosition_ + 1) & 3U;
         }
 
@@ -684,6 +1033,7 @@ private:
     void resetCommandState() noexcept
     {
         currentSampleNote_ = -1;
+        currentPitchBase_ = -1;
         currentVelocity_ = 100;
         commandVolume_ = 0x80;
         commandPan_ = 0x7f;
@@ -758,6 +1108,7 @@ private:
             return;
         }
 
+        updateSampleEditorPreview(loaded.asset);
         std::string blob;
         if (updateBlob)
             blob = piggy::audio::encodeBase64(loaded.asset.sourceBytes);
@@ -772,6 +1123,9 @@ private:
             sampleAssets_.push_back(std::move(asset));
         }
         publishedSample_.store(pointer, std::memory_order_release);
+        updateStateValue(PIGGY_STATE_SAMPLE_EDITOR,
+            piggy::host::encodeSampleEditorState(
+                currentSampleEditorState()).c_str());
     }
 
     void loadSamplePath(const char* path)
@@ -836,6 +1190,104 @@ private:
         sampleEchoDelay_.store(0x20);
         sampleEchoFeedback_.store(0x80);
         sampleEchoPingPong_.store(false);
+        std::lock_guard<std::mutex> lock(sampleStateMutex_);
+        sampleEditorState_ = piggy::host::makeDefaultSampleEditorState();
+    }
+
+    piggy::host::SampleEditorState currentSampleEditorState() const
+    {
+        piggy::host::SampleEditorState state;
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            state = sampleEditorState_;
+        }
+        state.rootNote = static_cast<std::uint8_t>(sampleRootNote_.load());
+        state.fineTune = static_cast<std::uint8_t>(sampleFineTune_.load());
+        state.volume = static_cast<std::uint8_t>(sampleVolume_.load());
+        state.pan = static_cast<std::uint8_t>(samplePan_.load());
+        state.startFrame = sampleStart_.load();
+        state.loopStartFrame = sampleLoopStart_.load();
+        state.endFrame = sampleEnd_.load();
+        state.loopMode = static_cast<std::uint8_t>(sampleLoopMode_.load());
+        state.sliceCount = static_cast<std::uint8_t>(sampleSliceCount_.load());
+        state.markerCount = static_cast<std::uint8_t>(sampleMarkerCount_.load());
+        for (std::size_t index = 0; index < state.markers.size(); ++index)
+            state.markers[index] = sampleMarkers_[index].load();
+        state.filterCutoff = static_cast<std::uint8_t>(
+            sampleFilterCutoff_.load());
+        state.filterResonance = static_cast<std::uint8_t>(
+            sampleFilterResonance_.load());
+        state.crushBits = static_cast<std::uint8_t>(sampleCrushBits_.load());
+        state.crushDrive = static_cast<std::uint8_t>(sampleCrushDrive_.load());
+        state.echoSend = static_cast<std::uint8_t>(sampleEchoSend_.load());
+        state.echoDelay = static_cast<std::uint8_t>(sampleEchoDelay_.load());
+        state.echoFeedback = static_cast<std::uint8_t>(
+            sampleEchoFeedback_.load());
+        state.echoPingPong = sampleEchoPingPong_.load();
+        return state;
+    }
+
+    void applySampleEditorState(const piggy::host::SampleEditorState& state)
+    {
+        sampleRootNote_.store(state.rootNote);
+        sampleFineTune_.store(state.fineTune);
+        sampleVolume_.store(state.volume);
+        samplePan_.store(state.pan);
+        sampleStart_.store(state.startFrame);
+        sampleLoopStart_.store(state.loopStartFrame);
+        sampleEnd_.store(state.endFrame);
+        sampleLoopMode_.store(state.loopMode);
+        sampleSliceCount_.store(state.sliceCount);
+        sampleMarkerCount_.store(state.markerCount);
+        for (std::size_t index = 0; index < state.markers.size(); ++index)
+            sampleMarkers_[index].store(state.markers[index]);
+        sampleFilterCutoff_.store(state.filterCutoff);
+        sampleFilterResonance_.store(state.filterResonance);
+        sampleCrushBits_.store(state.crushBits);
+        sampleCrushDrive_.store(state.crushDrive);
+        sampleEchoSend_.store(state.echoSend);
+        sampleEchoDelay_.store(state.echoDelay);
+        sampleEchoFeedback_.store(state.echoFeedback);
+        sampleEchoPingPong_.store(state.echoPingPong);
+        std::lock_guard<std::mutex> lock(sampleStateMutex_);
+        sampleEditorState_ = state;
+    }
+
+    void updateSampleEditorPreview(const piggy::audio::WavSampleAsset& asset)
+    {
+        piggy::host::SampleEditorState state = currentSampleEditorState();
+        state.frameCount = asset.frameCount;
+        state.preview.fill(0);
+        if (asset.frameCount != 0 && asset.channelCount != 0) {
+            for (std::size_t bin = 0; bin < state.preview.size(); ++bin) {
+                const std::size_t begin = static_cast<std::size_t>(
+                    static_cast<std::uint64_t>(asset.frameCount) * bin /
+                    state.preview.size());
+                const std::size_t end = std::max(begin + 1,
+                    static_cast<std::size_t>(static_cast<std::uint64_t>(
+                        asset.frameCount) * (bin + 1) / state.preview.size()));
+                int peak = 0;
+                for (std::size_t frame = begin;
+                     frame < end && frame < asset.frameCount; ++frame)
+                    for (std::size_t channel = 0;
+                         channel < asset.channelCount; ++channel)
+                        peak = std::max(peak, std::abs(static_cast<int>(
+                            asset.interleaved[frame * asset.channelCount +
+                                              channel])));
+                state.preview[bin] = static_cast<std::uint8_t>(std::min(
+                    255, (peak * 255 + 16383) / 32767));
+            }
+        }
+        const std::int64_t end = state.endFrame < 0
+            ? state.frameCount : std::min(state.endFrame, state.frameCount);
+        state.startFrame = std::min(state.startFrame, end);
+        state.loopStartFrame = std::clamp(state.loopStartFrame,
+                                          state.startFrame, end);
+        if (state.endFrame >= 0) state.endFrame = end;
+        while (state.markerCount > 0 &&
+               state.markers[state.markerCount - 1] >= end)
+            --state.markerCount;
+        applySampleEditorState(state);
     }
 
     void applySampleSettings(
@@ -889,8 +1341,17 @@ private:
     void applyCompiledPart(const piggy::project::CompiledPart& part,
                            const std::string& projectPath)
     {
-        phrase_.store(part.phrase);
-        table_.store(part.table);
+        piggy::host::PartProgram imported =
+            piggy::host::makeDefaultPartProgram();
+        imported.phrases[0] = part.phrase;
+        imported.tables[0] = part.table;
+        program_.store(imported);
+        parameters_[kPiggyParameterSelectedPhrase].store(0.0f);
+        parameters_[kPiggyParameterSelectedChain].store(0.0f);
+        parameters_[kPiggyParameterSelectedTable].store(0.0f);
+        activeTableIndex_ = 0;
+        updateStateValue(PIGGY_STATE_PROGRAM,
+            piggy::host::encodePartProgram(imported).c_str());
         updateStateValue(PIGGY_STATE_PHRASE,
             piggy::host::encodePhrase(part.phrase).c_str());
         updateStateValue(PIGGY_STATE_TABLE,
@@ -1018,9 +1479,9 @@ private:
     }
 
     std::atomic<float> parameters_[kPiggyParameterCount];
-    piggy::host::AtomicPhrase phrase_;
+    piggy::host::AtomicPartProgram program_;
     piggy::host::TransportClock transport_;
-    piggy::host::AtomicTable table_;
+    piggy::host::PartLauncher launcher_;
     piggy::host::TablePlayback tablePlayback_;
     piggy::audio::SampleVoice sampleVoice_;
     piggy::audio::InstrumentEffects instrumentEffects_;
@@ -1033,8 +1494,10 @@ private:
     int auditionMidiNote_ = -1;
     int triggerTranspose_ = 0;
     std::uint32_t randomState_ = 0x6D2B79F5U;
+    std::uint8_t activeTableIndex_ = 0;
     bool transportPlaying_ = false;
     int currentSampleNote_ = -1;
+    int currentPitchBase_ = -1;
     int currentVelocity_ = 100;
     std::uint8_t commandVolume_ = 0x80;
     std::uint8_t commandPan_ = 0x7f;
@@ -1052,6 +1515,7 @@ private:
     std::string samplePath_;
     std::string sampleBlob_;
     std::string sampleError_;
+    piggy::host::SampleEditorState sampleEditorState_{};
     std::string projectPath_;
     std::string projectBlob_;
     std::string projectError_;
