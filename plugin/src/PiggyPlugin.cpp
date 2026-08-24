@@ -4,12 +4,14 @@
 #include "core/HostTransport.hpp"
 #include "core/InstrumentEffects.hpp"
 #include "core/PhraseState.hpp"
+#include "core/ProjectEngine.hpp"
 #include "core/SampleVoice.hpp"
 #include "core/TablePlayback.hpp"
 #include "core/TrackEffects.hpp"
 #include "core/WavSample.hpp"
 #include "project/PartCompiler.hpp"
 #include "project/ProjectCodec.hpp"
+#include "project/ProjectRuntime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -68,8 +70,32 @@ protected:
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override
     {
-        port.groupId = kPortGroupStereo;
         Plugin::initAudioPort(input, index, port);
+        if (input) return;
+        const uint32_t group = index / 2;
+        port.groupId = group;
+        if (group == 0) {
+            port.name = index == 0 ? "Master Left" : "Master Right";
+            port.symbol = index == 0 ? "master_l" : "master_r";
+        } else {
+            const String number(group);
+            port.name = String("Track ") + number +
+                (index % 2 == 0 ? " Left" : " Right");
+            port.symbol = String("track_") + number +
+                (index % 2 == 0 ? "_l" : "_r");
+        }
+    }
+
+    void initPortGroup(uint32_t groupId, PortGroup& group) override
+    {
+        if (groupId == 0) {
+            group.name = "Master";
+            group.symbol = "master";
+        } else if (groupId <= piggy::project::kSongTrackCount) {
+            const String number(groupId);
+            group.name = String("Track ") + number;
+            group.symbol = String("track_") + number;
+        }
     }
 
     void initParameter(uint32_t index, Parameter& parameter) override
@@ -237,6 +263,14 @@ protected:
         sampleRate_ = newSampleRate > 1000.0 ? newSampleRate : 44100.0;
         sampleVoice_.prepare(sampleRate_);
         trackEffects_.prepare(sampleRate_);
+        projectEngine_.prepare(sampleRate_, std::max<uint32_t>(
+            getBufferSize(), 64));
+    }
+
+    void bufferSizeChanged(uint32_t newBufferSize) override
+    {
+        projectEngine_.prepare(sampleRate_, std::max<uint32_t>(
+            newBufferSize, 64));
     }
 
     void activate() override
@@ -251,6 +285,7 @@ protected:
         randomState_ = 0x6D2B79F5U;
         tablePlayback_.reset();
         resetCommandState();
+        projectEngine_.reset();
     }
 
     void deactivate() override
@@ -266,9 +301,13 @@ protected:
         if (outputs == nullptr || outputs[0] == nullptr || outputs[1] == nullptr)
             return;
 
-        std::fill_n(outputs[0], frames, 0.0f);
-        std::fill_n(outputs[1], frames, 0.0f);
+        for (uint32_t channel = 0; channel < DISTRHO_PLUGIN_NUM_OUTPUTS;
+             ++channel)
+            if (outputs[channel] != nullptr)
+                std::fill_n(outputs[channel], frames, 0.0f);
         bindPublishedSample();
+        bindPublishedProject();
+        const bool fullProject = projectEngine_.active();
 
         piggy::host::Position position;
         const TimePosition& hostPosition = getTimePosition();
@@ -320,24 +359,37 @@ protected:
             const std::uint32_t midiFrame = midiIndex < midiEventCount
                 ? std::min(midiEvents[midiIndex].frame, frames) : frames;
             const std::uint32_t nextFrame = std::min(boundaryFrame, midiFrame);
-            renderSample(outputs, renderedUntil, nextFrame, audioEnabled);
+            renderAudio(outputs, renderedUntil, nextFrame, audioEnabled,
+                        fullProject);
             renderedUntil = nextFrame;
 
             if (hasBoundary && boundaryFrame == nextFrame) {
-                if (boundary.startsStep())
+                if (fullProject) {
+                    const piggy::audio::ProjectEngineTick tick =
+                        projectEngine_.processSlice(boundary.absoluteSlice);
+                    if (midiEnabled)
+                        for (std::size_t index = 0;
+                             index < tick.midiCount; ++index)
+                            sendProjectMidi(tick.midi[index],
+                                            boundary.frameOffset);
+                    parameters_[kPiggyParameterPlayhead].store(
+                        projectEngine_.position(0).phraseRow,
+                        std::memory_order_relaxed);
+                } else if (boundary.startsStep())
                     startPhraseStep(boundary, midiEnabled, audioEnabled);
-                processTableTick(audioEnabled);
+                if (!fullProject) processTableTick(audioEnabled);
                 hasBoundary = transport_.nextBoundary(boundary);
             }
             while (midiIndex < midiEventCount && midiFrame == nextFrame) {
-                handleMidiInput(midiEvents[midiIndex], audioEnabled);
+                if (!fullProject)
+                    handleMidiInput(midiEvents[midiIndex], audioEnabled);
                 ++midiIndex;
                 if (midiIndex < midiEventCount)
                     break;
             }
         }
 
-        renderSample(outputs, renderedUntil, frames, audioEnabled);
+        renderAudio(outputs, renderedUntil, frames, audioEnabled, fullProject);
     }
 
 private:
@@ -421,6 +473,18 @@ private:
         event.data[0] = static_cast<std::uint8_t>(noteOn ? 0x90 : 0x80);
         event.data[1] = static_cast<std::uint8_t>(note & 0x7F);
         event.data[2] = static_cast<std::uint8_t>(velocity & 0x7F);
+        writeMidiEvent(event);
+    }
+
+    void sendProjectMidi(const piggy::audio::ProjectMidiMessage& message,
+                         std::uint32_t frameOffset) noexcept
+    {
+        MidiEvent event{};
+        event.frame = frameOffset;
+        event.size = (message.status & 0xF0) == 0xC0 ? 2 : 3;
+        event.data[0] = message.status;
+        event.data[1] = message.data1;
+        event.data[2] = message.data2;
         writeMidiEvent(event);
     }
 
@@ -626,6 +690,22 @@ private:
                               end - begin, produced != 0, stepFrames_);
     }
 
+    void renderAudio(float** outputs, std::uint32_t begin,
+                     std::uint32_t end, bool enabled,
+                     bool fullProject) noexcept
+    {
+        if (begin >= end) return;
+        if (fullProject) {
+            const float level = enabled ? std::clamp(
+                parameters_[kPiggyParameterLevel].load(
+                    std::memory_order_relaxed), 0.0f, 1.0f) : 0.0f;
+            projectEngine_.render(outputs, DISTRHO_PLUGIN_NUM_OUTPUTS,
+                                  begin, end, stepFrames_, level);
+        } else {
+            renderSample(outputs, begin, end, enabled);
+        }
+    }
+
     void bindPublishedSample() noexcept
     {
         const piggy::audio::WavSampleAsset* const published =
@@ -637,6 +717,15 @@ private:
             sampleVoice_.clearSample();
         else
             sampleVoice_.setSample(published->view());
+    }
+
+    void bindPublishedProject() noexcept
+    {
+        const piggy::project::ProjectRuntime* const published =
+            publishedProject_.load(std::memory_order_acquire);
+        if (published == boundProject_) return;
+        boundProject_ = published;
+        projectEngine_.setRuntime(published);
     }
 
     void publishLoadedSample(piggy::audio::WavLoadResult loaded,
@@ -668,6 +757,7 @@ private:
     {
         if (path[0] == '\0') return;
         resetSampleSettings();
+        publishedProject_.store(nullptr, std::memory_order_release);
         publishLoadedSample(piggy::audio::loadWavFile(path), path, true);
     }
 
@@ -816,6 +906,9 @@ private:
         }
         const piggy::project::CompiledPart part =
             piggy::project::compileFirstPart(*loaded.snapshot);
+        std::unique_ptr<piggy::project::ProjectRuntime> runtime =
+            piggy::project::compileProjectRuntime(
+                std::move(loaded.snapshot), path);
         {
             std::lock_guard<std::mutex> lock(sampleStateMutex_);
             if (!path.empty()) projectPath_ = path;
@@ -823,6 +916,14 @@ private:
             projectError_.clear();
         }
         applyCompiledPart(part, path);
+        if (runtime) {
+            const piggy::project::ProjectRuntime* pointer = runtime.get();
+            {
+                std::lock_guard<std::mutex> lock(sampleStateMutex_);
+                projectRuntimes_.push_back(std::move(runtime));
+            }
+            publishedProject_.store(pointer, std::memory_order_release);
+        }
     }
 
     void loadProjectPath(const char* path)
@@ -861,6 +962,7 @@ private:
     piggy::audio::SampleVoice sampleVoice_;
     piggy::audio::InstrumentEffects instrumentEffects_;
     piggy::audio::TrackEffects trackEffects_;
+    piggy::audio::ProjectEngine projectEngine_;
 
     double sampleRate_ = 44100.0;
     std::uint32_t stepFrames_ = 5513;
@@ -890,6 +992,11 @@ private:
     std::string projectPath_;
     std::string projectBlob_;
     std::string projectError_;
+    std::atomic<const piggy::project::ProjectRuntime*>
+        publishedProject_{nullptr};
+    const piggy::project::ProjectRuntime* boundProject_ = nullptr;
+    std::vector<std::unique_ptr<piggy::project::ProjectRuntime>>
+        projectRuntimes_;
 
     std::atomic<int> sampleRootNote_{60};
     std::atomic<int> sampleFineTune_{0x7f};

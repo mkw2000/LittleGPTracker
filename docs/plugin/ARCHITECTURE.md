@@ -36,7 +36,7 @@ enqueue(EditCommand);
 readPlaybackSnapshot();
 ```
 
-## Current single-part implementation
+## Current host implementation
 
 `plugin/src/core/HostTransport.*` converts arbitrary host buffers into the
 custom engine cadence: four phrase steps per quarter note and six table/audio
@@ -82,6 +82,16 @@ the active three-lane table. The host shell resolves and decodes project/sample
 files off the realtime path, publishes immutable sample data, and embeds both
 assets for portable host-state recall. Full-project mode will consume the same
 snapshot directly instead of expanding this single-part projection.
+
+`ProjectSequencer`, `ProjectRuntime`, and `ProjectEngine` now consume that full
+snapshot directly. The sequencer owns eight independent song/chain/phrase and
+groove cursors, deterministic probability state, delayed notes, HOP flow and
+last-instrument state. Runtime compilation resolves and deduplicates all sample
+assets off-thread. The engine owns eight sampler, instrument-FX, table and
+track-FX lanes and renders a master stereo mix plus eight post-track-FX stereo
+stems. MIDI instruments leave the VST3 with their stored channels, volume,
+program/CC commands and note lengths. A project load activates this engine;
+standalone WAV loading retains the focused single-part engine.
 
 ## Extraction rules
 

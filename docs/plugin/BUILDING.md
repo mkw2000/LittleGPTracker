@@ -56,3 +56,10 @@ then embeds both the project XML and resolved WAV in the VST3 state. MIDI
 instruments import as sequencer-only parts. The importer currently supports the
 custom checkout's plain-XML saves; legacy compressed `.lgptsav` files are the
 next codec compatibility step.
+
+Loading a project also activates full-project playback. Piggy follows all eight
+song columns through their chains and phrases, using each track's groove,
+transpose, probability, delay, table and instrument state. The main stereo bus
+contains the project mix; eight additional stereo buses named **Track 1**
+through **Track 8** expose post-instrument/track-FX stems for Ableton routing.
+Loading a standalone WAV switches back to the editable single-part workflow.

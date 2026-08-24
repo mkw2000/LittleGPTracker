@@ -14,6 +14,8 @@ int runTrackEffectsTests();
 int runInstrumentEffectsTests();
 int runProjectCodecTests();
 int runPartCompilerTests();
+int runProjectSequencerTests();
+int runProjectEngineTests();
 
 namespace {
 
@@ -155,6 +157,8 @@ int main()
     failures += runInstrumentEffectsTests();
     failures += runProjectCodecTests();
     failures += runPartCompilerTests();
+    failures += runProjectSequencerTests();
+    failures += runProjectEngineTests();
 
     if (failures != 0) {
         std::cerr << failures << " Piggy host-core test(s) failed\n";

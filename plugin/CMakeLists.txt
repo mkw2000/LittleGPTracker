@@ -3,12 +3,15 @@ set(PIGGY_HOST_CORE_SOURCES
     src/core/HostTransport.cpp
     src/core/InstrumentEffects.cpp
     src/core/PhraseState.cpp
+    src/core/ProjectEngine.cpp
     src/core/SampleVoice.cpp
     src/core/TablePlayback.cpp
     src/core/TrackEffects.cpp
     src/core/WavSample.cpp
     src/project/ProjectCodec.cpp
     src/project/PartCompiler.cpp
+    src/project/ProjectRuntime.cpp
+    src/project/ProjectSequencer.cpp
     src/project/ProjectSnapshot.cpp)
 
 find_package(LibXml2 REQUIRED)
@@ -61,6 +64,8 @@ if(PIGGY_BUILD_TESTS)
     target_sources(piggy_host_core_tests PRIVATE tests/InstrumentEffectsTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/ProjectCodecTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/PartCompilerTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/ProjectSequencerTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/ProjectEngineTests.cpp)
     target_link_libraries(piggy_host_core_tests PRIVATE piggy_host_core)
     target_compile_features(piggy_host_core_tests PRIVATE cxx_std_17)
 

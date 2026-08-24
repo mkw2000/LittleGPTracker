@@ -20,10 +20,12 @@ class TablePlayback {
 public:
     void reset() noexcept;
     TableTick process(const AtomicTable& table) noexcept;
+    TableTick process(const Table& table) noexcept;
 
     std::uint8_t position(std::size_t lane) const noexcept;
 
 private:
+    TableTick processCells(const Table& table) noexcept;
     std::array<std::uint8_t, kTableLanes> positions_{};
     std::array<std::array<std::uint8_t, kTableLanes>, kTableRows>
         hopCounts_{};
