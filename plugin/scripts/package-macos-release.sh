@@ -37,6 +37,7 @@ ditto --norsrc "$plugin_bundle" "$release_dir/Piggy.vst3"
 cp "$extension_bundle" "$release_dir/Piggy-Bridge-$version.ablx"
 cp "$repository_root/LICENSE" "$release_dir/LICENSE.txt"
 cp "$repository_root/docs/plugin/BUILDING.md" "$release_dir/README.md"
+cp "$repository_root/docs/plugin/QUICKSTART.md" "$release_dir/QUICKSTART.md"
 
 (
   cd "$release_dir"
