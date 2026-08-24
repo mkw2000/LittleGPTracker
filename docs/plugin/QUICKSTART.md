@@ -53,10 +53,12 @@ instrument processing.
 | Control | Action |
 | --- | --- |
 | `T` | Cycle Phrase → Chain → Table → Sample → Effects → Slices → MIDI → Performance |
-| Up / Down | Select a row |
-| `Tab` | Select the next column on tracker pages |
-| Left / Right | Decrease or increase the selected value |
-| `A`, Enter, or Space | Activate/toggle the selected field |
+| Arrow keys | Move between rows and logical columns, as in Piggy |
+| Hold `A` + Left / Right | Fine edit; on commands choose previous/next; on a four-digit parameter move its hex-digit caret |
+| Hold `A` + Up / Down | Coarse edit; on commands jump alphabet groups; on a four-digit parameter change the selected hex digit |
+| Tap `A` | Piggy's paste-last/activate action for the selected field |
+| Enter or Space | Immediate activate convenience |
+| `Tab` | Select the next column (additional plug-in convenience) |
 | `C` | Cycle the selected command through Piggy commands |
 | `S`, Delete, or Backspace | Clear/reset the selected field |
 | `[` / `]` | Select the previous/next phrase, chain, or table bank slot |
@@ -68,8 +70,9 @@ Mouse clicks select rows and fields. On the Slices page, click the waveform to
 add or remove a slice marker. Keyboard or gamepad remains the fastest editing
 path, like regular Piggy.
 
-Gamepad mapping: D-pad moves/edits, A activates, B clears, X changes page, Y
-cycles commands, and the shoulder buttons change the current bank slot.
+Gamepad mapping follows the same scheme: D-pad moves, hold A plus D-pad edits,
+and tap A performs the field action. B clears, X changes page, Y cycles
+commands, and the shoulder buttons change the current bank slot.
 
 ## What each page does
 
@@ -79,8 +82,11 @@ This is the familiar 16-row Piggy phrase:
 
 `NOTE | VEL | CMD1 | PARA | CMD2 | PARA | PROB`
 
-Parameters are four hexadecimal digits. `PROB` is also shown as a dedicated
-per-row value at the right. The playhead highlight follows Ableton's transport.
+Parameters are four hexadecimal digits but remain one logical tracker field,
+exactly like Piggy. Hold A and press Left/Right to move the bright digit caret;
+hold A and press Up/Down to increment/decrement that digit. `PROB` is also
+shown as a dedicated per-row value at the right. The playhead highlight follows
+Ableton's transport.
 
 ### Chain
 
@@ -106,7 +112,7 @@ ping-pong. Phrase/table commands can modulate these during playback.
 ### Slices
 
 Shows the sample waveform and up to 15 manual markers. Click the waveform to
-toggle a marker; use Left/Right for fine movement and `S` to remove one.
+toggle a marker; use A+Left/Right for fine movement and `S` to remove one.
 
 ### MIDI
 

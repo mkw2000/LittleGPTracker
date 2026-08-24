@@ -64,27 +64,26 @@ private:
                kTableRows> cells_;
 };
 
-// The UI cycles through the exact custom checkout's most performance-oriented
-// phrase/table commands. Unknown commands remain serializable even when they
-// are not in this editing list.
-constexpr std::array<std::array<char, 4>, 32> kPerformanceCommands{{
+// Keep the UI's command order identical to the custom checkout's CommandList.
+// Unknown commands remain serializable even when they are not in this list.
+constexpr std::array<std::array<char, 4>, 34> kPerformanceCommands{{
     {{'-', '-', '-', '-'}}, {{'A', 'R', 'P', 'G'}},
-    {{'V', 'O', 'L', 'M'}}, {{'P', 'T', 'C', 'H'}},
-    {{'P', 'A', 'N', ' '}}, {{'P', 'L', 'O', 'F'}},
-    {{'L', 'P', 'O', 'F'}}, {{'D', 'L', 'A', 'Y'}},
-    {{'R', 'T', 'R', 'G'}},
+    {{'C', 'H', 'O', 'R'}}, {{'C', 'R', 'S', 'H'}},
+    {{'D', 'L', 'A', 'Y'}}, {{'E', 'C', 'H', 'O'}},
+    {{'E', 'F', 'B', 'K'}}, {{'E', 'T', 'I', 'M'}},
+    {{'F', 'B', 'M', 'X'}}, {{'F', 'B', 'T', 'N'}},
+    {{'F', 'C', 'U', 'T'}}, {{'F', 'L', 'T', 'R'}},
+    {{'F', 'L', 'N', 'G'}}, {{'F', 'R', 'E', 'S'}},
+    {{'G', 'R', 'O', 'V'}}, {{'H', 'O', 'P', ' '}},
     {{'I', 'R', 'T', 'G'}}, {{'K', 'I', 'L', 'L'}},
-    {{'H', 'O', 'P', ' '}}, {{'P', 'R', 'O', 'B'}},
-    {{'T', 'A', 'B', 'L'}}, {{'F', 'L', 'T', 'R'}},
-    {{'F', 'C', 'U', 'T'}}, {{'F', 'R', 'E', 'S'}},
-    {{'C', 'R', 'S', 'H'}}, {{'E', 'C', 'H', 'O'}},
-    {{'E', 'T', 'I', 'M'}}, {{'E', 'F', 'B', 'K'}},
-    {{'C', 'H', 'O', 'R'}}, {{'F', 'L', 'N', 'G'}},
-    {{'R', 'V', 'R', 'B'}}, {{'S', 'T', 'O', 'P'}},
-    {{'M', 'V', 'E', 'L'}}, {{'M', 'D', 'C', 'C'}},
-    {{'M', 'D', 'P', 'G'}}, {{'F', 'B', 'M', 'X'}},
-    {{'F', 'B', 'T', 'N'}}, {{'L', 'E', 'G', 'A'}},
-    {{'P', 'F', 'I', 'N'}},
+    {{'L', 'E', 'G', 'A'}}, {{'L', 'P', 'O', 'F'}},
+    {{'M', 'D', 'C', 'C'}}, {{'M', 'D', 'P', 'G'}},
+    {{'M', 'V', 'E', 'L'}}, {{'P', 'A', 'N', ' '}},
+    {{'P', 'F', 'I', 'N'}}, {{'P', 'L', 'O', 'F'}},
+    {{'P', 'R', 'O', 'B'}}, {{'P', 'T', 'C', 'H'}},
+    {{'R', 'T', 'R', 'G'}}, {{'R', 'V', 'R', 'B'}},
+    {{'S', 'T', 'O', 'P'}}, {{'T', 'A', 'B', 'L'}},
+    {{'T', 'M', 'P', 'O'}}, {{'V', 'O', 'L', 'M'}},
 }};
 
 CommandCell cyclePerformanceCommand(const CommandCell& current,

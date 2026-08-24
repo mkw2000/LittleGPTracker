@@ -143,14 +143,37 @@ protected:
     {
         const std::uint32_t state = piggy::platform::pollGamepad();
         const std::uint32_t pressed = state & ~gamepadState_;
+        const std::uint32_t released = gamepadState_ & ~state;
         gamepadState_ = state;
-        if (pressed == 0) return;
         using namespace piggy::platform;
-        if (pressed & GamepadUp) cursor_ = (cursor_ + 15) & 0x0f;
-        if (pressed & GamepadDown) cursor_ = (cursor_ + 1) & 0x0f;
-        if (!projectMode_ && (pressed & GamepadLeft)) changeValue(-1);
-        if (!projectMode_ && (pressed & GamepadRight)) changeValue(1);
-        if (!projectMode_ && (pressed & GamepadA)) activateField();
+        const bool aHeld = (state & GamepadA) != 0;
+        if (pressed & GamepadUp) {
+            if (aHeld && !projectMode_) {
+                gamepadAChord_ = true;
+                editWithNativeArrow(NativeArrow::Up);
+            } else moveWithNativeArrow(NativeArrow::Up);
+        }
+        if (pressed & GamepadDown) {
+            if (aHeld && !projectMode_) {
+                gamepadAChord_ = true;
+                editWithNativeArrow(NativeArrow::Down);
+            } else moveWithNativeArrow(NativeArrow::Down);
+        }
+        if (pressed & GamepadLeft) {
+            if (aHeld && !projectMode_) {
+                gamepadAChord_ = true;
+                editWithNativeArrow(NativeArrow::Left);
+            } else moveWithNativeArrow(NativeArrow::Left);
+        }
+        if (pressed & GamepadRight) {
+            if (aHeld && !projectMode_) {
+                gamepadAChord_ = true;
+                editWithNativeArrow(NativeArrow::Right);
+            } else moveWithNativeArrow(NativeArrow::Right);
+        }
+        if ((released & GamepadA) && !gamepadAChord_ && !projectMode_)
+            activateField();
+        if (released & GamepadA) gamepadAChord_ = false;
         if (!projectMode_ && (pressed & GamepadB)) clearField();
         if (pressed & GamepadX) {
             page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 8);
@@ -159,7 +182,7 @@ protected:
         if (!projectMode_ && (pressed & GamepadY)) cycleCommand(1);
         if (!projectMode_ && (pressed & GamepadLeftShoulder)) changeBank(-1);
         if (!projectMode_ && (pressed & GamepadRightShoulder)) changeBank(1);
-        repaint();
+        if (pressed != 0 || released != 0) repaint();
     }
 
     void onNanoDisplay() override
@@ -214,6 +237,12 @@ protected:
                 const auto bounds = selectionBounds();
                 drawRect(offsetX, offsetY, scale, bounds[0], logicalY - 1.0f,
                          bounds[1], 10.0f, kCursor, 0.42f);
+                if (parameterColumn()) {
+                    drawRect(offsetX, offsetY, scale,
+                             bounds[0] + (3 - hexPosition_) * 8.0f,
+                             logicalY - 1.0f, 8.0f, 10.0f,
+                             kForeground, 0.48f);
+                }
             }
 
             char rowNumber[3]{};
@@ -256,36 +285,57 @@ protected:
                  "[I] PART [P] PROJECT", kHighlight);
         drawText(offsetX, offsetY, scale, 1, 27,
                  projectMode_ ? "PROJECT IS READ ONLY IN THIS EDITOR" :
-                 "T PAGE  [ ] BANK  TAB FIELD  ARROWS EDIT", kForeground);
+                 "ARROWS MOVE  HOLD A+ARROWS EDIT  T PAGE", kForeground);
         drawText(offsetX, offsetY, scale, 1, 29,
                  projectMode_ ? "I IMPORT TRACK AS PART  P RELOAD PROJECT" :
-                 "A EDIT C COMMAND S CLEAR I IMPORT P PLAY", kDim);
+                 "A+LR DIGIT A+UD VALUE  S CLEAR  I/P LOAD", kDim);
     }
 
     bool onKeyboard(const KeyboardEvent& event) override
     {
+        using namespace DGL_NAMESPACE;
+        if (event.key == 'a') {
+            if (event.press) {
+                aHeld_ = true;
+                aChordUsed_ = false;
+            } else {
+                if (aHeld_ && !aChordUsed_ && !projectMode_)
+                    activateField();
+                aHeld_ = false;
+            }
+            repaint();
+            return true;
+        }
         if (!event.press) return false;
 
-        using namespace DGL_NAMESPACE;
         switch (event.key) {
         case kKeyUp:
-            cursor_ = (cursor_ + 15) % 16;
+            if (aHeld_ && !projectMode_) {
+                aChordUsed_ = true;
+                editWithNativeArrow(NativeArrow::Up);
+            } else moveWithNativeArrow(NativeArrow::Up);
             break;
         case kKeyDown:
-            cursor_ = (cursor_ + 1) % 16;
+            if (aHeld_ && !projectMode_) {
+                aChordUsed_ = true;
+                editWithNativeArrow(NativeArrow::Down);
+            } else moveWithNativeArrow(NativeArrow::Down);
             break;
         case kKeyLeft:
-            if (projectMode_) break;
-            changeValue(-1);
+            if (aHeld_ && !projectMode_) {
+                aChordUsed_ = true;
+                editWithNativeArrow(NativeArrow::Left);
+            } else moveWithNativeArrow(NativeArrow::Left);
             break;
         case kKeyRight:
-            if (projectMode_) break;
-            changeValue(1);
+            if (aHeld_ && !projectMode_) {
+                aChordUsed_ = true;
+                editWithNativeArrow(NativeArrow::Right);
+            } else moveWithNativeArrow(NativeArrow::Right);
             break;
         case kKeyTab:
             column_ = (column_ + 1) % pageColumnCount();
             break;
-        case 'a':
         case kKeyEnter:
         case kKeySpace:
             if (projectMode_) break;
@@ -367,11 +417,19 @@ protected:
         if (row < 0 || row >= 16) return false;
         cursor_ = row;
         column_ = columnForX(logicalX);
+        if (parameterColumn()) {
+            const auto bounds = selectionBounds();
+            const int digit = std::clamp<int>(static_cast<int>(
+                (logicalX - bounds[0]) / 8.0f), 0, 3);
+            hexPosition_ = 3 - digit;
+        }
         repaint();
         return true;
     }
 
 private:
+    enum class NativeArrow { Left, Right, Up, Down };
+
     enum class Page {
         Phrase, Chain, Table, Sample, Effects, Slices, Midi, Performance
     };
@@ -536,13 +594,157 @@ private:
         return page_ == Page::Table && (column_ & 1) == 1;
     }
 
+    void moveWithNativeArrow(NativeArrow arrow) noexcept
+    {
+        switch (arrow) {
+        case NativeArrow::Left:
+            column_ = std::max(0, column_ - 1);
+            break;
+        case NativeArrow::Right:
+            column_ = std::min(pageColumnCount() - 1, column_ + 1);
+            break;
+        case NativeArrow::Up:
+            cursor_ = std::max(0, cursor_ - 1);
+            break;
+        case NativeArrow::Down:
+            cursor_ = std::min(15, cursor_ + 1);
+            break;
+        }
+    }
+
+    int coarseEditStep() const noexcept
+    {
+        if (page_ == Page::Phrase) {
+            if (column_ == 0) return 12;
+            if (column_ == 1 || column_ == 6) return 16;
+        }
+        if (page_ == Page::Chain) return column_ == 0 ? 16 : 12;
+        if (page_ == Page::Sample) {
+            if (cursor_ == 0) return 12;
+            if (cursor_ == 7 || cursor_ == 11) return 1;
+            return 16;
+        }
+        if (page_ == Page::Effects)
+            return cursor_ == 2 || cursor_ == 9 ? 1 : 16;
+        if (page_ == Page::Slices) return 16;
+        if (page_ == Page::Midi)
+            return cursor_ == 0 ? 1 : cursor_ == 1 ? 10 : 16;
+        if (page_ == Page::Performance) {
+            if (cursor_ == 3) return 12;
+            if (cursor_ >= 8) return 10;
+        }
+        return 1;
+    }
+
+    void changeHexDigit(bool increase)
+    {
+        piggy::host::CommandCell& command = selectedCommand();
+        const std::uint32_t offset = 1U << (hexPosition_ * 4U);
+        command.parameter = static_cast<std::uint16_t>(increase
+            ? static_cast<std::uint32_t>(command.parameter) + offset
+            : static_cast<std::uint32_t>(command.parameter) - offset);
+        publishCurrentPage();
+    }
+
+    void cycleCommandAlpha(int direction)
+    {
+        piggy::host::CommandCell& command = selectedCommand();
+        const auto& commands = piggy::host::kPerformanceCommands;
+        int current = 0;
+        for (std::size_t index = 0; index < commands.size(); ++index)
+            if (commands[index] == command.command) {
+                current = static_cast<int>(index);
+                break;
+            }
+        const char letter = commands[static_cast<std::size_t>(current)][0];
+        int target = current;
+        if (direction > 0) {
+            for (int index = current + 1;
+                 index < static_cast<int>(commands.size()); ++index)
+                if (commands[static_cast<std::size_t>(index)][0] != letter) {
+                    target = index;
+                    break;
+                }
+        } else {
+            int index = current - 1;
+            while (index >= 0 &&
+                   commands[static_cast<std::size_t>(index)][0] == letter)
+                --index;
+            if (index >= 0) {
+                const char targetLetter =
+                    commands[static_cast<std::size_t>(index)][0];
+                while (index > 0 &&
+                       commands[static_cast<std::size_t>(index - 1)][0] ==
+                           targetLetter)
+                    --index;
+                target = index;
+            }
+        }
+        command.command = commands[static_cast<std::size_t>(target)];
+        lastCommand_ = command.command;
+        publishCurrentPage();
+    }
+
+    void editWithNativeArrow(NativeArrow arrow)
+    {
+        if (parameterColumn()) {
+            if (arrow == NativeArrow::Left)
+                hexPosition_ = std::min(3, hexPosition_ + 1);
+            else if (arrow == NativeArrow::Right)
+                hexPosition_ = std::max(0, hexPosition_ - 1);
+            else
+                changeHexDigit(arrow == NativeArrow::Up);
+            return;
+        }
+        if (commandColumn()) {
+            if (arrow == NativeArrow::Up || arrow == NativeArrow::Down)
+                cycleCommandAlpha(arrow == NativeArrow::Up ? 1 : -1);
+            else
+                cycleCommand(arrow == NativeArrow::Right ? 1 : -1);
+            return;
+        }
+        const bool increase = arrow == NativeArrow::Right ||
+                              arrow == NativeArrow::Up;
+        const int amount = (arrow == NativeArrow::Up ||
+                            arrow == NativeArrow::Down)
+            ? coarseEditStep() : 1;
+        changeValue(increase ? amount : -amount);
+    }
+
+    void pasteLastNative()
+    {
+        if (page_ == Page::Phrase) {
+            auto& row = phrase_[cursor_];
+            if (column_ == 0) {
+                if (row.note == piggy::host::kNoNote) row.note = lastNote_;
+                else lastNote_ = row.note;
+            } else if (column_ == 1) {
+                lastVelocity_ = row.velocity;
+            } else if (commandColumn()) {
+                auto& command = selectedCommand();
+                if (command.empty()) command.command = lastCommand_;
+                else lastCommand_ = command.command;
+            } else if (column_ == 6) {
+                lastProbability_ = row.probability;
+            }
+            publishPhrase();
+            return;
+        }
+        if (page_ == Page::Table) {
+            if (commandColumn()) {
+                auto& command = selectedCommand();
+                if (command.empty()) command.command = lastCommand_;
+                else lastCommand_ = command.command;
+                publishTable();
+            }
+            return;
+        }
+    }
+
     void activateField()
     {
-        if (page_ == Page::Phrase && column_ == 0) {
-            if (phrase_[cursor_].note == piggy::host::kNoNote)
-                phrase_[cursor_].note = 48;
-            else phrase_[cursor_].note = piggy::host::kNoNote;
-            publishPhrase();
+        if (page_ == Page::Phrase || page_ == Page::Table) {
+            pasteLastNative();
         } else if (page_ == Page::Chain && column_ == 0) {
             auto& cell = program_.chains[selectedChain_][cursor_];
             cell.phrase = cell.phrase == piggy::host::kEmptyPartPhrase
@@ -575,14 +777,17 @@ private:
             if (note == piggy::host::kNoNote) note = 48;
             else note = static_cast<std::uint8_t>(
                 std::clamp<int>(static_cast<int>(note) + amount, 0, 127));
+            lastNote_ = note;
             publishPhrase();
         } else if (page_ == Page::Phrase && column_ == 1) {
             phrase_[cursor_].velocity = static_cast<std::uint8_t>(
                 std::clamp<int>(phrase_[cursor_].velocity + amount, 1, 127));
+            lastVelocity_ = phrase_[cursor_].velocity;
             publishPhrase();
         } else if (page_ == Page::Phrase && column_ == 6) {
             phrase_[cursor_].probability = static_cast<std::uint8_t>(
                 std::clamp<int>(phrase_[cursor_].probability + amount, 0, 255));
+            lastProbability_ = phrase_[cursor_].probability;
             publishPhrase();
         } else if (page_ == Page::Chain) {
             auto& cell = program_.chains[selectedChain_][cursor_];
@@ -622,6 +827,7 @@ private:
         if (!commandColumn()) return;
         piggy::host::CommandCell& command = selectedCommand();
         command = piggy::host::cyclePerformanceCommand(command, direction);
+        lastCommand_ = command.command;
         publishCurrentPage();
     }
 
@@ -1327,6 +1533,7 @@ private:
         piggy::host::makeDefaultSampleEditorState();
     int cursor_ = 0;
     int column_ = 0;
+    int hexPosition_ = 0;
     int playhead_ = 0;
     int outputMode_ = kPiggyOutputHybrid;
     std::array<int, 3> tablePlayheads_{{0, 0, 0}};
@@ -1336,6 +1543,10 @@ private:
     int selectedTable_ = 0;
     int activePhrase_ = 0;
     int activeChainRow_ = 0;
+    std::uint8_t lastNote_ = 60;
+    std::uint8_t lastVelocity_ = 100;
+    std::uint8_t lastProbability_ = 0xff;
+    std::array<char, 4> lastCommand_{{'-', '-', '-', '-'}};
     std::array<float, 4> performance_{{0.0f, 1.0f, 1.0f, 36.0f}};
     std::array<float, 8> macros_{{1.0f, 0.5f, 0.5f, 0.5f,
                                   0.5f, 0.5f, 0.5f, 0.5f}};
@@ -1344,6 +1555,9 @@ private:
     std::string partSourceName_ = "NO PART SOURCE";
     std::string projectName_ = "NO PROJECT";
     bool projectMode_ = false;
+    bool aHeld_ = false;
+    bool aChordUsed_ = false;
+    bool gamepadAChord_ = false;
     std::uint32_t gamepadState_ = 0;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PiggyUI)
