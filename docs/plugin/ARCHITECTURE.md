@@ -74,6 +74,15 @@ slice markers, and custom echo/rendered-reverb fields. Named future values are
 retained instead of silently discarded. Legacy compressed saves remain a
 separate compatibility task; current Piggy saves are plain XML.
 
+`plugin/src/project/PartCompiler.*` is the intentionally narrow bridge from a
+full custom-project snapshot into today's single-part runtime. It selects the
+first arranged phrase, applies its chain transpose, copies both command columns
+and probability, selects the referenced sample or MIDI instrument, and compiles
+the active three-lane table. The host shell resolves and decodes project/sample
+files off the realtime path, publishes immutable sample data, and embeds both
+assets for portable host-state recall. Full-project mode will consume the same
+snapshot directly instead of expanding this single-part projection.
+
 ## Extraction rules
 
 - Preserve `.lgptsav` compatibility and all custom project fields.

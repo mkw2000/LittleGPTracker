@@ -12,6 +12,9 @@ namespace piggy::audio {
 class InstrumentEffects {
 public:
     void reset() noexcept;
+    void configure(std::uint8_t cutoff, std::uint8_t resonance,
+                   std::uint8_t crushBits,
+                   std::uint8_t crushDrive) noexcept;
     bool processCommand(const piggy::host::CommandCell& command) noexcept;
     void process(float* left, float* right, std::uint32_t frames) noexcept;
 

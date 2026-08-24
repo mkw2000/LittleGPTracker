@@ -15,6 +15,10 @@ public:
     bool prepare(double sampleRate);
     void reset() noexcept;
     bool processCommand(const piggy::host::CommandCell& command) noexcept;
+    void setInstrumentEcho(std::uint8_t send,
+                           std::uint8_t delaySixteenths,
+                           std::uint8_t feedback,
+                           bool pingPong) noexcept;
 
     void process(float* left, float* right, std::uint32_t frames,
                  bool hasInput, std::uint32_t stepFrames) noexcept;

@@ -25,7 +25,9 @@ On macOS, install it for all users at:
 The current single-part workflow is:
 
 1. Add **Piggy** as a VST3 instrument.
-2. Open its editor and click **[L] LOAD WAV** (or press `L`).
+2. Open its editor and either click **[P] LOAD PROJECT** (or press `P`) to
+   import the first arranged part from a plain-XML `.lgptsav`, or click
+   **[L] LOAD WAV** (or press `L`) to start from a sample.
 3. Start Live's transport to run the 16-row phrase in host sync.
 4. Use Up/Down to select a row, Tab to select a field, Left/Right to edit,
    `A`/Enter/Space to activate, `C` to cycle commands, and `S`/Delete to clear.
@@ -44,3 +46,13 @@ The editable performance-command set is `ARPG`, `VOLM`, `PTCH`, `PAN `,
 and `STOP`.
 Parameters are four hexadecimal digits, matching Piggy. The table advances at
 Piggy's six internal slices per phrase step and each lane keeps its own cursor.
+
+Project import preserves the selected phrase's chain transpose, instrument,
+three-lane table, probability and both command columns. Sample instruments also
+bring across tuning, level/pan, playback region, loop/reverse mode, automatic or
+manual slices, filter/crusher settings, and custom echo settings. Piggy resolves
+the sample beside the project and in common `samples`/`Samples` subdirectories,
+then embeds both the project XML and resolved WAV in the VST3 state. MIDI
+instruments import as sequencer-only parts. The importer currently supports the
+custom checkout's plain-XML saves; legacy compressed `.lgptsav` files are the
+next codec compatibility step.

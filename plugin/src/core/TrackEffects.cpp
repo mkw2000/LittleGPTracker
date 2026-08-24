@@ -94,6 +94,17 @@ bool TrackEffects::processCommand(
     return true;
 }
 
+void TrackEffects::setInstrumentEcho(std::uint8_t send,
+                                     std::uint8_t delaySixteenths,
+                                     std::uint8_t feedback,
+                                     bool pingPong) noexcept
+{
+    echoSend_ = send;
+    echoDelaySixteenths_ = delaySixteenths == 0 ? 1 : delaySixteenths;
+    echoFeedback_ = feedback;
+    echoPingPong_ = pingPong;
+}
+
 float TrackEffects::readModulated(std::size_t channel,
                                   double delayFrames) const noexcept
 {

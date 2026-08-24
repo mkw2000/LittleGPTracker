@@ -47,12 +47,16 @@ enum PiggyOutputMode {
 #define PIGGY_STATE_SAMPLE_PATH "sample_path"
 #define PIGGY_STATE_SAMPLE_BLOB "sample_blob"
 #define PIGGY_STATE_TABLE "table"
+#define PIGGY_STATE_PROJECT_PATH "project_path"
+#define PIGGY_STATE_PROJECT_BLOB "project_blob"
 
 enum PiggyStateId {
     kPiggyStatePhrase = 0,
     kPiggyStateSamplePath,
     kPiggyStateSampleBlob,
     kPiggyStateTable,
+    kPiggyStateProjectPath,
+    kPiggyStateProjectBlob,
     kPiggyStateCount
 };
 

@@ -85,6 +85,9 @@ protected:
         } else if (std::strcmp(key, PIGGY_STATE_TABLE) == 0) {
             piggy::host::Table decoded;
             if (piggy::host::decodeTable(value, decoded)) table_ = decoded;
+        } else if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0) {
+            projectName_ = baseName(value);
+            if (projectName_.empty()) projectName_ = "NO PROJECT";
         } else {
             return;
         }
@@ -153,6 +156,13 @@ protected:
             else drawTableRow(offsetX, offsetY, scale, logicalY, row);
         }
 
+        std::string projectLabel = "PRJ:" + projectName_;
+        if (projectLabel.size() > 20)
+            projectLabel = projectLabel.substr(0, 17) + "...";
+        drawText(offsetX, offsetY, scale, 1, 26,
+                 projectLabel.c_str(), kDim);
+        drawText(offsetX, offsetY, scale, 22, 26,
+                 "[P] LOAD PROJECT", kHighlight);
         drawText(offsetX, offsetY, scale, 1, 27,
                  "T PAGE TAB FIELD  LEFT/RIGHT VALUE", kForeground);
         drawText(offsetX, offsetY, scale, 1, 29,
@@ -199,6 +209,9 @@ protected:
         case 'l':
             requestStateFile(PIGGY_STATE_SAMPLE_PATH);
             break;
+        case 'p':
+            requestStateFile(PIGGY_STATE_PROJECT_PATH);
+            break;
         default:
             return false;
         }
@@ -218,6 +231,10 @@ protected:
         const float logicalY = (event.pos.getY() - offsetY) / scale;
         if (logicalY >= 8.0f && logicalY < 28.0f && logicalX >= 190.0f) {
             requestStateFile(PIGGY_STATE_SAMPLE_PATH);
+            return true;
+        }
+        if (logicalY >= 204.0f && logicalY < 216.0f && logicalX >= 168.0f) {
+            requestStateFile(PIGGY_STATE_PROJECT_PATH);
             return true;
         }
         if (logicalX < 5.0f || logicalX > 315.0f ||
@@ -482,6 +499,7 @@ private:
     std::array<int, 3> tablePlayheads_{{0, 0, 0}};
     Page page_ = Page::Phrase;
     std::string sampleName_ = "NO SAMPLE";
+    std::string projectName_ = "NO PROJECT";
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PiggyUI)
 };

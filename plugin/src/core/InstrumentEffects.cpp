@@ -15,6 +15,17 @@ void InstrumentEffects::reset() noexcept
     filterSpeed_[0] = filterSpeed_[1] = 0.0f;
 }
 
+void InstrumentEffects::configure(std::uint8_t cutoff,
+                                  std::uint8_t resonance,
+                                  std::uint8_t crushBits,
+                                  std::uint8_t crushDrive) noexcept
+{
+    cutoff_ = cutoff;
+    resonance_ = resonance;
+    crushBits_ = std::clamp<std::uint8_t>(crushBits, 1, 16);
+    crushDrive_ = crushDrive;
+}
+
 bool InstrumentEffects::processCommand(
     const piggy::host::CommandCell& command) noexcept
 {

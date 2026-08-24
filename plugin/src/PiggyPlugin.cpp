@@ -8,12 +8,17 @@
 #include "core/TablePlayback.hpp"
 #include "core/TrackEffects.hpp"
 #include "core/WavSample.hpp"
+#include "project/PartCompiler.hpp"
+#include "project/ProjectCodec.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -35,6 +40,7 @@ public:
         parameters_[kPiggyParameterTableLane2].store(0.0f);
         parameters_[kPiggyParameterTableLane3].store(0.0f);
         sampleRateChanged(getSampleRate());
+        resetSampleSettings();
     }
 
 protected:
@@ -173,6 +179,16 @@ protected:
             state.defaultValue = piggy::host::encodeTable(
                 piggy::host::makeDefaultTable()).c_str();
             break;
+        case kPiggyStateProjectPath:
+            state.key = PIGGY_STATE_PROJECT_PATH;
+            state.label = "Piggy project";
+            state.hints = kStateIsFilenamePath;
+            break;
+        case kPiggyStateProjectBlob:
+            state.key = PIGGY_STATE_PROJECT_BLOB;
+            state.label = "Embedded Piggy project";
+            state.hints = kStateIsBase64Blob | kStateIsOnlyForDSP;
+            break;
         }
     }
 
@@ -187,6 +203,10 @@ protected:
             return String(sampleBlob_.c_str());
         if (std::strcmp(key, PIGGY_STATE_TABLE) == 0)
             return String(table_.encode().c_str());
+        if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0)
+            return String(projectPath_.c_str());
+        if (std::strcmp(key, PIGGY_STATE_PROJECT_BLOB) == 0)
+            return String(projectBlob_.c_str());
         return String();
     }
 
@@ -205,6 +225,10 @@ protected:
             loadSampleBlob(value);
         else if (std::strcmp(key, PIGGY_STATE_TABLE) == 0)
             table_.storeEncoded(value);
+        else if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0)
+            loadProjectPath(value);
+        else if (std::strcmp(key, PIGGY_STATE_PROJECT_BLOB) == 0)
+            loadProjectBlob(value);
     }
 
     void sampleRateChanged(double newSampleRate) override
@@ -400,37 +424,91 @@ private:
         writeMidiEvent(event);
     }
 
-    void startSample(int note, int velocity) noexcept
+    void startSample(int note, int velocity, bool cleanStart = true) noexcept
     {
         if (boundSample_ == nullptr) return;
         piggy::audio::SampleVoiceTrigger trigger;
-        trigger.midiNote = static_cast<std::uint8_t>(
-            std::clamp(note, 0, 127));
-        const float level = std::clamp(
-            parameters_[kPiggyParameterLevel].load(
-                std::memory_order_relaxed), 0.0f, 1.0f);
-        trigger.volume = static_cast<std::uint8_t>(std::lround(
-            level * (static_cast<float>(velocity) / 127.0f) * 255.0f));
+        trigger.midiNote = static_cast<std::uint8_t>(std::clamp(note, 0, 127));
+        trigger.instrumentRootNote = sampleRootNote_.load(
+            std::memory_order_relaxed);
+        trigger.fineTune = static_cast<std::uint8_t>(sampleFineTune_.load(
+            std::memory_order_relaxed));
+        trigger.pan = cleanStart
+            ? static_cast<std::uint8_t>(samplePan_.load(
+                  std::memory_order_relaxed))
+            : commandPan_;
+        if (cleanStart) {
+            const float level = std::clamp(
+                parameters_[kPiggyParameterLevel].load(
+                    std::memory_order_relaxed), 0.0f, 1.0f);
+            const float instrumentVolume = sampleVolume_.load(
+                std::memory_order_relaxed) / 255.0f;
+            trigger.volume = static_cast<std::uint8_t>(std::lround(
+                level * instrumentVolume *
+                (static_cast<float>(velocity) / 127.0f) * 255.0f));
+        } else {
+            trigger.volume = commandVolume_;
+        }
+        trigger.startFrame = sampleStart_.load(std::memory_order_relaxed);
+        trigger.loopStartFrame = sampleLoopStart_.load(
+            std::memory_order_relaxed);
+        trigger.endFrame = sampleEnd_.load(std::memory_order_relaxed);
+        trigger.loopMode = static_cast<piggy::audio::SampleLoopMode>(
+            std::clamp(sampleLoopMode_.load(std::memory_order_relaxed), 0, 2));
         trigger.stereoMapping = piggy::audio::StereoMapping::Natural;
+
+        const int slices = sampleSliceCount_.load(std::memory_order_relaxed);
+        if (slices > 1) {
+            if (note < 0 || note >= slices) return;
+            const int markerCount = sampleMarkerCount_.load(
+                std::memory_order_relaxed);
+            const std::int64_t configuredEnd = trigger.endFrame < 0
+                ? boundSample_->frameCount : trigger.endFrame;
+            if (markerCount > 0) {
+                trigger.startFrame = note == 0 ? 0 :
+                    sampleMarkers_[static_cast<std::size_t>(note - 1)].load(
+                        std::memory_order_relaxed);
+                trigger.loopStartFrame = trigger.startFrame;
+                trigger.endFrame = note == markerCount ? configuredEnd :
+                    sampleMarkers_[static_cast<std::size_t>(note)].load(
+                        std::memory_order_relaxed);
+            } else {
+                const std::int64_t sliceLength = configuredEnd / slices;
+                trigger.startFrame = sliceLength * note;
+                trigger.loopStartFrame = trigger.startFrame;
+                trigger.endFrame = sliceLength * (note + 1);
+            }
+            // Sliced instruments use the note as a slice selector and retain
+            // natural sample pitch, matching the custom SampleInstrument.
+            trigger.midiNote = 60;
+            trigger.instrumentRootNote = 60;
+        }
         if (sampleVoice_.start(trigger)) {
-            currentSampleNote_ = note;
-            currentVelocity_ = velocity;
-            commandVolume_ = trigger.volume;
-            commandPan_ = trigger.pan;
-            retriggerPitchOffset_ = 0;
+            if (cleanStart) {
+                currentSampleNote_ = note;
+                currentVelocity_ = velocity;
+                commandVolume_ = trigger.volume;
+                commandPan_ = trigger.pan;
+                retriggerPitchOffset_ = 0;
+                instrumentEffects_.configure(
+                    static_cast<std::uint8_t>(sampleFilterCutoff_.load()),
+                    static_cast<std::uint8_t>(sampleFilterResonance_.load()),
+                    static_cast<std::uint8_t>(sampleCrushBits_.load()),
+                    static_cast<std::uint8_t>(sampleCrushDrive_.load()));
+                trackEffects_.setInstrumentEcho(
+                    static_cast<std::uint8_t>(sampleEchoSend_.load()),
+                    static_cast<std::uint8_t>(sampleEchoDelay_.load()),
+                    static_cast<std::uint8_t>(sampleEchoFeedback_.load()),
+                    sampleEchoPingPong_.load());
+            }
         }
     }
 
     void retriggerSample(int noteOffset = 0) noexcept
     {
         if (currentSampleNote_ < 0 || boundSample_ == nullptr) return;
-        piggy::audio::SampleVoiceTrigger trigger;
-        trigger.midiNote = static_cast<std::uint8_t>(std::clamp(
-            currentSampleNote_ + noteOffset, 0, 127));
-        trigger.volume = commandVolume_;
-        trigger.pan = commandPan_;
-        trigger.stereoMapping = piggy::audio::StereoMapping::Natural;
-        sampleVoice_.start(trigger);
+        startSample(std::clamp(currentSampleNote_ + noteOffset, 0, 127),
+                    currentVelocity_, false);
     }
 
     static int signedByte(std::uint8_t value) noexcept
@@ -589,6 +667,7 @@ private:
     void loadSamplePath(const char* path)
     {
         if (path[0] == '\0') return;
+        resetSampleSettings();
         publishLoadedSample(piggy::audio::loadWavFile(path), path, true);
     }
 
@@ -609,6 +688,169 @@ private:
             std::lock_guard<std::mutex> lock(sampleStateMutex_);
             sampleBlob_ = value;
         }
+    }
+
+    void resetSampleSettings() noexcept
+    {
+        sampleRootNote_.store(60);
+        sampleFineTune_.store(0x7f);
+        sampleVolume_.store(0x80);
+        samplePan_.store(0x7f);
+        sampleStart_.store(0);
+        sampleLoopStart_.store(0);
+        sampleEnd_.store(-1);
+        sampleLoopMode_.store(0);
+        sampleSliceCount_.store(1);
+        sampleMarkerCount_.store(0);
+        for (auto& marker : sampleMarkers_) marker.store(0);
+        sampleFilterCutoff_.store(0xff);
+        sampleFilterResonance_.store(0);
+        sampleCrushBits_.store(16);
+        sampleCrushDrive_.store(0xff);
+        sampleEchoSend_.store(0);
+        sampleEchoDelay_.store(0x20);
+        sampleEchoFeedback_.store(0x80);
+        sampleEchoPingPong_.store(false);
+    }
+
+    void applySampleSettings(
+        const piggy::project::SampleInstrumentSnapshot& sample) noexcept
+    {
+        sampleRootNote_.store(std::clamp(sample.rootNote, 0, 127));
+        sampleFineTune_.store(std::clamp(sample.fineTune, 0, 255));
+        sampleVolume_.store(std::clamp(sample.volume, 0, 255));
+        samplePan_.store(std::clamp(sample.pan, 0, 255));
+        sampleStart_.store(sample.startFrame);
+        sampleLoopStart_.store(sample.loopStartFrame);
+        sampleEnd_.store(sample.endFrame == 0 && sample.startFrame == 0
+            ? -1 : sample.endFrame);
+        const int loopMode = sample.loopMode ==
+                piggy::project::SampleLoopMode::PingPong ? 2 :
+            sample.loopMode == piggy::project::SampleLoopMode::OneShot ? 0 : 1;
+        sampleLoopMode_.store(loopMode);
+        sampleSliceCount_.store(std::clamp(sample.sliceCount, 1, 0xff));
+        const std::size_t markerCount = std::min(
+            sample.manualSliceMarkers.size(), sampleMarkers_.size());
+        sampleMarkerCount_.store(static_cast<int>(markerCount));
+        for (std::size_t index = 0; index < sampleMarkers_.size(); ++index)
+            sampleMarkers_[index].store(index < markerCount
+                ? sample.manualSliceMarkers[index] : 0);
+        sampleFilterCutoff_.store(std::clamp(sample.filterCutoff, 0, 255));
+        sampleFilterResonance_.store(
+            std::clamp(sample.filterResonance, 0, 255));
+        sampleCrushBits_.store(std::clamp(sample.crush, 1, 16));
+        sampleCrushDrive_.store(std::clamp(sample.crushDrive, 0, 255));
+        sampleEchoSend_.store(std::clamp(sample.echoSend, 0, 255));
+        sampleEchoDelay_.store(
+            std::clamp(sample.echoDelaySixteenths, 1, 255));
+        sampleEchoFeedback_.store(
+            std::clamp(sample.echoFeedback, 0, 255));
+        sampleEchoPingPong_.store(sample.echoPingPong);
+    }
+
+    static std::string readProjectText(const std::string& path)
+    {
+        std::ifstream stream(path, std::ios::binary | std::ios::ate);
+        if (!stream) return {};
+        const std::streamoff length = stream.tellg();
+        if (length <= 0 || length > 16 * 1024 * 1024) return {};
+        std::string text(static_cast<std::size_t>(length), '\0');
+        stream.seekg(0, std::ios::beg);
+        if (!stream.read(text.data(), length)) return {};
+        return text;
+    }
+
+    std::string resolveProjectSample(const std::string& projectPath,
+                                     const std::string& sampleName) const
+    {
+        namespace fs = std::filesystem;
+        if (sampleName.empty()) return {};
+        const fs::path supplied(sampleName);
+        if (supplied.is_absolute() && fs::exists(supplied))
+            return supplied.string();
+        const fs::path parent = fs::path(projectPath).parent_path();
+        const fs::path candidates[] = {
+            parent / supplied,
+            parent / "samples" / supplied,
+            parent / "Samples" / supplied,
+            parent.parent_path() / "samples" / supplied,
+        };
+        for (const fs::path& candidate : candidates)
+            if (fs::exists(candidate)) return candidate.string();
+        return {};
+    }
+
+    void applyCompiledPart(const piggy::project::CompiledPart& part,
+                           const std::string& projectPath)
+    {
+        phrase_.store(part.phrase);
+        table_.store(part.table);
+        updateStateValue(PIGGY_STATE_PHRASE,
+            piggy::host::encodePhrase(part.phrase).c_str());
+        updateStateValue(PIGGY_STATE_TABLE,
+            piggy::host::encodeTable(part.table).c_str());
+
+        resetSampleSettings();
+        if (part.instrumentKind != piggy::project::InstrumentKind::Sample) {
+            publishedSample_.store(nullptr, std::memory_order_release);
+            return;
+        }
+        applySampleSettings(part.sampleInstrument);
+        const std::string resolved = resolveProjectSample(
+            projectPath, part.sampleInstrument.sampleFileName);
+        if (!resolved.empty())
+            publishLoadedSample(piggy::audio::loadWavFile(resolved),
+                                resolved, true);
+    }
+
+    void applyLoadedProject(piggy::project::ProjectLoadResult loaded,
+                            const std::string& path,
+                            const std::string& encodedProject)
+    {
+        if (!loaded) {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            projectError_ = std::string(
+                piggy::project::projectLoadErrorMessage(loaded.error)) +
+                ": " + loaded.detail;
+            return;
+        }
+        const piggy::project::CompiledPart part =
+            piggy::project::compileFirstPart(*loaded.snapshot);
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            if (!path.empty()) projectPath_ = path;
+            if (!encodedProject.empty()) projectBlob_ = encodedProject;
+            projectError_.clear();
+        }
+        applyCompiledPart(part, path);
+    }
+
+    void loadProjectPath(const char* path)
+    {
+        if (path[0] == '\0') return;
+        const std::string xml = readProjectText(path);
+        if (xml.empty()) {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            projectError_ = "could not read project";
+            return;
+        }
+        const std::vector<std::uint8_t> bytes(xml.begin(), xml.end());
+        applyLoadedProject(piggy::project::loadProjectXml(xml), path,
+                           piggy::audio::encodeBase64(bytes));
+    }
+
+    void loadProjectBlob(const char* value)
+    {
+        if (value[0] == '\0') return;
+        std::vector<std::uint8_t> bytes;
+        if (!piggy::audio::decodeBase64(value, bytes)) return;
+        const std::string xml(bytes.begin(), bytes.end());
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            path = projectPath_;
+        }
+        applyLoadedProject(piggy::project::loadProjectXml(xml), path, value);
     }
 
     std::atomic<float> parameters_[kPiggyParameterCount];
@@ -645,6 +887,29 @@ private:
     std::string samplePath_;
     std::string sampleBlob_;
     std::string sampleError_;
+    std::string projectPath_;
+    std::string projectBlob_;
+    std::string projectError_;
+
+    std::atomic<int> sampleRootNote_{60};
+    std::atomic<int> sampleFineTune_{0x7f};
+    std::atomic<int> sampleVolume_{0x80};
+    std::atomic<int> samplePan_{0x7f};
+    std::atomic<std::int64_t> sampleStart_{0};
+    std::atomic<std::int64_t> sampleLoopStart_{0};
+    std::atomic<std::int64_t> sampleEnd_{-1};
+    std::atomic<int> sampleLoopMode_{0};
+    std::atomic<int> sampleSliceCount_{1};
+    std::atomic<int> sampleMarkerCount_{0};
+    std::array<std::atomic<std::int64_t>, 15> sampleMarkers_{};
+    std::atomic<int> sampleFilterCutoff_{0xff};
+    std::atomic<int> sampleFilterResonance_{0};
+    std::atomic<int> sampleCrushBits_{16};
+    std::atomic<int> sampleCrushDrive_{0xff};
+    std::atomic<int> sampleEchoSend_{0};
+    std::atomic<int> sampleEchoDelay_{0x20};
+    std::atomic<int> sampleEchoFeedback_{0x80};
+    std::atomic<bool> sampleEchoPingPong_{false};
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PiggyPlugin)
 };
