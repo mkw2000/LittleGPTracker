@@ -1,5 +1,9 @@
 # Piggy VST3 and Ableton Extension
 
+If the plug-in is already installed and you want to understand the editor,
+start with [QUICKSTART.md](QUICKSTART.md). This document is the build and
+technical usage reference.
+
 Piggy builds from this repository's custom checkout and the pinned DPF
 submodule. It does not fetch or substitute upstream LittleGPTracker sources.
 

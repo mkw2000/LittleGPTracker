@@ -45,6 +45,7 @@ companion built from this checkout's custom sequencer, tables, slicing,
 probability, effects, mixer, and project format—not upstream stable Piggy.
 
 - [Build and usage guide](docs/plugin/BUILDING.md)
+- [Piggy VST3 quick start and regular-Piggy screen map](docs/plugin/QUICKSTART.md)
 - [Architecture](docs/plugin/ARCHITECTURE.md)
 - [Manual Ableton acceptance checklist](docs/plugin/ABLETON_ACCEPTANCE.md)
 
