@@ -1,0 +1,7 @@
+{
+  "name": "Piggy Bridge",
+  "author": "mkw2000 and LittleGPTracker contributors",
+  "entry": "dist/extension.js",
+  "version": "0.1.0",
+  "minimumApiVersion": "1.0.0"
+}

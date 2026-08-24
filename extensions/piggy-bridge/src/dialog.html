@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px; background: #101411; color: #c8f7c5; }
+    h1 { margin: 0 0 5px; color: #fff36a; font-size: 21px; letter-spacing: .04em; }
+    p { margin: 0 0 17px; color: #8fa792; font-size: 12px; line-height: 1.4; }
+    label { display: block; margin: 12px 0 6px; font-size: 12px; color: #bfe8bd; }
+    input[type=file], select { width: 100%; padding: 10px; border: 1px solid #3d6243; border-radius: 3px; background: #18201a; color: #d9ffda; }
+    .choice { display: flex; gap: 10px; }
+    .choice button { flex: 1; }
+    button { margin-top: 18px; padding: 11px 14px; border: 0; border-radius: 3px; background: #d6ef5b; color: #101411; font: inherit; font-weight: 800; cursor: pointer; }
+    button.secondary { background: #2a382c; color: #a7b9a9; }
+    #status { min-height: 18px; margin-top: 10px; color: #ffb56a; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <h1>PIGGY BRIDGE</h1>
+  <p>Convert a custom Piggy project into editable Live MIDI while preserving track timing, transpose, groove, delay, MVEL and probability.</p>
+  <label for="project">Piggy project (.lgptsav / lgptsav.dat)</label>
+  <input id="project" type="file" accept=".lgptsav,.dat,application/octet-stream,text/xml">
+  <label for="mode">Transfer</label>
+  <select id="mode">
+    <option value="all">All 8 Piggy tracks</option>
+    <option value="single">One Piggy track to the clicked Live track</option>
+  </select>
+  <label for="track">Piggy track (single-track mode)</label>
+  <select id="track">
+    <option value="0">Track 1</option><option value="1">Track 2</option>
+    <option value="2">Track 3</option><option value="3">Track 4</option>
+    <option value="4">Track 5</option><option value="5">Track 6</option>
+    <option value="6">Track 7</option><option value="7">Track 8</option>
+  </select>
+  <div class="choice">
+    <button id="cancel" class="secondary">CANCEL</button>
+    <button id="import">IMPORT</button>
+  </div>
+  <div id="status"></div>
+  <script>
+    const close = (value) => {
+      const message = { method: "close_and_send", params: [JSON.stringify(value)] };
+      if (window.webkit?.messageHandlers?.live) window.webkit.messageHandlers.live.postMessage(message);
+      else if (window.chrome?.webview) window.chrome.webview.postMessage(message);
+    };
+    document.getElementById("cancel").onclick = () => close({ cancelled: true });
+    document.getElementById("import").onclick = async () => {
+      const status = document.getElementById("status");
+      const file = document.getElementById("project").files[0];
+      if (!file) { status.textContent = "Choose a Piggy project first."; return; }
+      if (file.size > 16 * 1024 * 1024) { status.textContent = "Project exceeds Piggy's 16 MiB limit."; return; }
+      status.textContent = "Reading project…";
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      close({
+        cancelled: false,
+        fileName: file.name,
+        base64: btoa(binary),
+        mode: document.getElementById("mode").value,
+        track: Number(document.getElementById("track").value),
+      });
+    };
+  </script>
+</body>
+</html>

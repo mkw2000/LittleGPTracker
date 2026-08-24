@@ -8,6 +8,9 @@ tracks/**
 *exe*
 *elf*
 *dge*
+!extensions/
+!extensions/piggy-bridge/
+!extensions/piggy-bridge/**
 .vscode
 font.h
 projects/resources/packaging/samplelib
