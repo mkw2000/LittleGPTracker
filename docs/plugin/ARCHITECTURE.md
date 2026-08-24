@@ -66,6 +66,14 @@ the custom fork's `FLTR`/`FCUT`/`FRES`, `CRSH`, `ECHO`/`ETIM`/`EFBK`, `CHOR`,
 instance-owned processors; all delay/reverb storage is allocated in `prepare`,
 and no legacy service singleton is linked into the host.
 
+`plugin/src/project/ProjectSnapshot.*` and `ProjectCodec.*` now form the
+off-thread full-project boundary. The XML loader is bounded to the same 16 MiB
+limit as Piggy and decodes this checkout's song/chain/phrase buffers, 128
+three-lane tables, 32 grooves, mixer values, sample/MIDI instruments, manual
+slice markers, and custom echo/rendered-reverb fields. Named future values are
+retained instead of silently discarded. Legacy compressed saves remain a
+separate compatibility task; current Piggy saves are plain XML.
+
 ## Extraction rules
 
 - Preserve `.lgptsav` compatibility and all custom project fields.

@@ -7,10 +7,14 @@ set(PIGGY_HOST_CORE_SOURCES
     src/core/TablePlayback.cpp
     src/core/TrackEffects.cpp
     src/core/WavSample.cpp
+    src/project/ProjectCodec.cpp
     src/project/ProjectSnapshot.cpp)
 
+find_package(LibXml2 REQUIRED)
 add_library(piggy_host_core STATIC ${PIGGY_HOST_CORE_SOURCES})
-target_include_directories(piggy_host_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(piggy_host_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(piggy_host_core PUBLIC LibXml2::LibXml2)
 target_compile_features(piggy_host_core PUBLIC cxx_std_17)
 
 if(PIGGY_BUILD_PLUGIN)
@@ -54,6 +58,7 @@ if(PIGGY_BUILD_TESTS)
     target_sources(piggy_host_core_tests PRIVATE tests/TablePlaybackTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/TrackEffectsTests.cpp)
     target_sources(piggy_host_core_tests PRIVATE tests/InstrumentEffectsTests.cpp)
+    target_sources(piggy_host_core_tests PRIVATE tests/ProjectCodecTests.cpp)
     target_link_libraries(piggy_host_core_tests PRIVATE piggy_host_core)
     target_compile_features(piggy_host_core_tests PRIVATE cxx_std_17)
 
