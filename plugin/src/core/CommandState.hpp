@@ -67,11 +67,12 @@ private:
 // The UI cycles through the exact custom checkout's most performance-oriented
 // phrase/table commands. Unknown commands remain serializable even when they
 // are not in this editing list.
-constexpr std::array<std::array<char, 4>, 31> kPerformanceCommands{{
+constexpr std::array<std::array<char, 4>, 32> kPerformanceCommands{{
     {{'-', '-', '-', '-'}}, {{'A', 'R', 'P', 'G'}},
     {{'V', 'O', 'L', 'M'}}, {{'P', 'T', 'C', 'H'}},
     {{'P', 'A', 'N', ' '}}, {{'P', 'L', 'O', 'F'}},
-    {{'L', 'P', 'O', 'F'}}, {{'R', 'T', 'R', 'G'}},
+    {{'L', 'P', 'O', 'F'}}, {{'D', 'L', 'A', 'Y'}},
+    {{'R', 'T', 'R', 'G'}},
     {{'I', 'R', 'T', 'G'}}, {{'K', 'I', 'L', 'L'}},
     {{'H', 'O', 'P', ' '}}, {{'P', 'R', 'O', 'B'}},
     {{'T', 'A', 'B', 'L'}}, {{'F', 'L', 'T', 'R'}},

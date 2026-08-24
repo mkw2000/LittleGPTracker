@@ -32,7 +32,7 @@ npm test
 npm run package
 ```
 
-This produces `Piggy-Bridge-0.1.0.ablx`. Ableton's SDK beta.1 requires Node
+This produces `Piggy-Bridge-0.2.0.ablx`. Ableton's SDK beta.1 requires Node
 24.16 or newer and a compatible Live beta with Extension Host. Install the
 archive by dropping it onto the Extensions page in Live's settings. The SDK
 packages are local build inputs and are never committed.
@@ -46,39 +46,46 @@ plugin/scripts/package-macos-release.sh
 The editable part workflow is:
 
 1. Add **Piggy** as a VST3 instrument.
-2. Open its editor and either click **[P] LOAD PROJECT** (or press `P`) to
-   import the first arranged part from a plain-XML `.lgptsav`, or click
-   **[L] LOAD WAV** (or press `L`) to start from a sample.
+2. Click **[I] PART** (or press `I`) to import the first arranged project lane
+   as editable 16-slot phrase, chain, and table banks. Click **[P] PROJECT**
+   (or press `P`) for read-only, full eight-track playback, or **[L] LOAD WAV**
+   (or press `L`) to start a fresh sampler part.
 3. Start Live's transport to run the 16-row phrase in host sync.
 4. Use Up/Down to select a row, Tab to select a field, Left/Right to edit,
    `A`/Enter/Space to activate, `C` to cycle commands, and `S`/Delete to clear.
-   Press `T` to switch between the Phrase and three-lane Table pages.
-5. Send MIDI notes to Piggy for immediate sample audition and phrase
-   transposition. Route Piggy's MIDI output to another Live instrument when a
-   MIDI-only or hybrid sequencer part is desired.
+   Press `T` to switch among Phrase, Chain, Table, Sample, Effects, Slices, and
+   Performance pages. `[`/`]` select the current 16-slot bank entry.
+5. In Phrase or Chain launcher mode, MIDI notes from the configurable trigger
+   base launch slots 0-F with velocity, transpose, gate/latch/one-shot, and
+   slice/step/beat/bar quantization. Follow mode auditions and transposes the
+   selected phrase. Route Piggy's MIDI output to another Live instrument when
+   a MIDI-only or hybrid sequencer part is desired.
 
 Supported assets are mono or stereo RIFF/WAVE files containing 8/16/24/32-bit
 integer PCM or 32-bit float PCM. The selected WAV is embedded into VST3 state
 for portable Live Set recall; individual files are capped at 256 MiB.
 
 The editable performance-command set is `ARPG`, `VOLM`, `PTCH`, `PAN `,
-`PLOF`, `LPOF`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`,
+`PLOF`, `LPOF`, `DLAY`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`,
 `FLTR`/`FCUT`/`FRES`, `CRSH`, `ECHO`/`ETIM`/`EFBK`, `CHOR`, `FLNG`, `RVRB`,
-and `STOP`.
+`FBMX`/`FBTN`, `LEGA`, `PFIN`, `MVEL`, `MDCC`, `MDPG`, and `STOP`.
 Parameters are four hexadecimal digits, matching Piggy. The table advances at
 Piggy's six internal slices per phrase step and each lane keeps its own cursor.
+The high byte of the custom volume, pan, pitch, filter, feedback, legato, and
+fine-pitch commands drives realtime ramps rather than block-rate jumps.
 
-Project import preserves the selected phrase's chain transpose, instrument,
-three-lane table, probability and both command columns. Sample instruments also
+Editable-part import compacts up to 16 chains, phrases, and referenced tables
+from the first arranged song lane, rewriting local references while preserving
+chain transpose, probability, and both command columns. Sample instruments also
 bring across tuning, level/pan, playback region, loop/reverse mode, automatic or
 manual slices, filter/crusher settings, and custom echo settings. Piggy resolves
 the sample beside the project and in common `samples`/`Samples` subdirectories,
-then embeds the project data and all resolved WAVs in the VST3 state. MIDI
-instruments import as sequencer-only parts. The importer accepts both the custom
+then embeds the resolved WAV and editable banks in VST3 state. MIDI instruments
+import as sequencer-only parts. The importer accepts both the custom
 checkout's current plain-XML saves and the older length-prefixed LZ-compressed
 `.lgptsav` format.
 
-Loading a project also activates full-project playback. Piggy follows all eight
+Loading with **P** activates full-project playback. Piggy follows all eight
 song columns through their chains and phrases, using each track's groove,
 transpose, probability, delay, table and instrument state. The main stereo bus
 contains the project mix; eight additional stereo buses named **Track 1**
@@ -93,11 +100,16 @@ part engine, or use Piggy Bridge when the goal is editable Live MIDI. This
 separation prevents single-part edits from appearing to modify an unrelated
 eight-track project snapshot.
 
-Piggy Bridge adds **Import Piggy Project…** to MIDI-track and arrangement
-context menus. It can create one or all eight Live MIDI tracks while preserving
+Piggy Bridge adds import actions to MIDI-track and arrangement context menus.
+It can create one or all eight Live MIDI tracks while preserving
 static song/chain/phrase placement, tempo, transpose, groove timing, DLAY,
 MVEL, probability, and STOP. HOP is reported and linearized. Add Piggy VST3 to
 the first track manually when full-fidelity sample playback is required; SDK
 beta.1 only inserts native Live devices.
+
+The Extension also adds **Export Clip to Piggy Project…**, producing a valid
+monophonic `.lgptsav` with deterministic chord reduction, plus **Commit Piggy
+Stem(s) Pre-FX**, which renders the selected Arrangement range into new audio
+tracks before downstream Live effects.
 
 Use [ABLETON_ACCEPTANCE.md](ABLETON_ACCEPTANCE.md) for the manual host pass.

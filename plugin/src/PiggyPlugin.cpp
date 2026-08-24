@@ -493,6 +493,7 @@ protected:
         activeMidiNote_ = -1;
         triggerTranspose_ = 0;
         launcher_.reset();
+        pendingPartStep_ = {};
         lastMacroLevel_ = 1.0f;
         randomState_ = 0x6D2B79F5U;
         tablePlayback_.reset();
@@ -505,6 +506,7 @@ protected:
         sampleVoice_.stop();
         activeMidiNote_ = -1;
         launcher_.stop();
+        pendingPartStep_ = {};
         transport_.reset();
     }
 
@@ -761,6 +763,14 @@ private:
     void processPartSlice(const piggy::host::SliceBoundary& boundary,
                           bool midiEnabled, bool audioEnabled) noexcept
     {
+        if (pendingPartStep_.active &&
+            boundary.absoluteSlice >= pendingPartStep_.targetSlice) {
+            const piggy::host::PartStep delayed = pendingPartStep_.step;
+            pendingPartStep_ = {};
+            startPhraseStep(delayed, boundary.absoluteSlice,
+                            boundary.frameOffset, midiEnabled, audioEnabled,
+                            false);
+        }
         const piggy::host::PartLaunchConfig config = launchConfig();
         const piggy::host::PartStep step = launcher_.processSlice(
             boundary.absoluteSlice, config, program_);
@@ -774,8 +784,9 @@ private:
                 std::memory_order_relaxed);
             parameters_[kPiggyParameterActiveChainRow].store(step.chainRow,
                 std::memory_order_relaxed);
-            startPhraseStep(step, boundary.frameOffset,
-                            midiEnabled, audioEnabled);
+            startPhraseStep(step, boundary.absoluteSlice,
+                            boundary.frameOffset, midiEnabled, audioEnabled,
+                            true);
         }
 
         if (config.mode == piggy::host::PartLaunchMode::Follow) {
@@ -793,20 +804,37 @@ private:
     }
 
     void startPhraseStep(const piggy::host::PartStep& step,
+                         std::int64_t absoluteSlice,
                          std::uint32_t frameOffset,
-                         bool midiEnabled, bool audioEnabled) noexcept
+                         bool midiEnabled, bool audioEnabled,
+                         bool honorDelay) noexcept
     {
         parameters_[kPiggyParameterPlayhead].store(
             static_cast<float>(step.row),
             std::memory_order_relaxed);
 
+        const piggy::host::PhraseRow row = program_.phraseRow(
+            step.phrase, step.row);
+        if (honorDelay) {
+            for (const piggy::host::CommandCell& command : row.commands)
+                if (command.is("DLAY")) {
+                    const std::uint8_t delay = static_cast<std::uint8_t>(
+                        command.parameter);
+                    if (delay != 0) {
+                        pendingPartStep_.active = true;
+                        pendingPartStep_.targetSlice = absoluteSlice +
+                            std::min<std::uint8_t>(delay,
+                                piggy::host::kSlicesPerStep - 1);
+                        pendingPartStep_.step = step;
+                        return;
+                    }
+                }
+        }
+
         if (activeMidiNote_ >= 0) {
             sendNote(false, activeMidiNote_, 0, frameOffset);
             activeMidiNote_ = -1;
         }
-
-        const piggy::host::PhraseRow row = program_.phraseRow(
-            step.phrase, step.row);
         std::uint8_t probability = row.probability;
         for (const piggy::host::CommandCell& command : row.commands)
             if (command.is("PROB"))
@@ -1707,6 +1735,12 @@ private:
     std::uint16_t arpeggio_ = 0;
     unsigned arpeggioPosition_ = 0;
     float lastMacroLevel_ = 1.0f;
+
+    struct PendingPartStep {
+        bool active = false;
+        std::int64_t targetSlice = 0;
+        piggy::host::PartStep step{};
+    } pendingPartStep_{};
 
     std::atomic<const piggy::audio::WavSampleAsset*> publishedSample_{nullptr};
     const piggy::audio::WavSampleAsset* boundSample_ = nullptr;

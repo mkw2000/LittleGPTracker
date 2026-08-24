@@ -19,6 +19,11 @@ projects and samples unchanged.
   embedded sample must restore without the original path.
 - Run two Piggy instances with different samples and sequences and confirm
   that state, effects, probability, and transport remain independent.
+- Import a project with **I**, confirm its first arranged lane remains editable
+  across phrase/chain/table banks, and launch several slots from MIDI using all
+  three note-off modes and at least two quantization values.
+- Verify `DLAY`, ramped `VOLM`/`PAN `/`PTCH`/`FCUT`, `LEGA`, `PFIN`, `FBMX`, and
+  `FBTN`, plus all eight host macros.
 
 ## VST3 project mode
 
@@ -49,6 +54,12 @@ projects and samples unchanged.
   probability, and project-wide STOP duration.
 - Confirm a project containing HOP reports that its control flow was
   linearized.
+- Export a Live MIDI clip to `.lgptsav`, open it in the custom Piggy build, and
+  confirm tempo, notes, velocity, and probability. Confirm any chord reduction
+  is reported.
+- Select one or more Piggy audio lanes and an Arrangement time range, run
+  **Commit Piggy Stem(s) Pre-FX**, and confirm new audio tracks start at the
+  selection time without downstream Live effects baked in.
 - Add Piggy VST3 manually to the named first track if full-fidelity audio is
   wanted. SDK beta.1 cannot insert third-party plug-ins itself.
 

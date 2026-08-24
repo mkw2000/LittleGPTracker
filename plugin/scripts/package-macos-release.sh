@@ -3,7 +3,7 @@ set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
-version="${1:-0.1.0}"
+version="${1:-0.2.0}"
 release_root="$repository_root/build/release"
 release_dir="$release_root/Piggy-$version-macos"
 archive="$release_root/Piggy-$version-macos.zip"

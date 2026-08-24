@@ -56,13 +56,15 @@ looping, and ping-pong playback. `WavSample.*` performs off-thread WAV decoding.
 The VST3 stores both the selected path and an embedded copy of the original WAV
 so a host project does not silently depend on that source path remaining valid.
 
-The VST3 now proves the complete single-part host contract: real sample audio,
+The VST3 implements the complete single-part host contract: real sample audio,
 incoming MIDI audition, outgoing MIDI sequencing, host transport timing,
 probability, parameters, portable state, multiple instances, and embedded UI.
 The current realtime command layer implements `ARPG`, `VOLM`, `PTCH`, `PAN `,
-`PLOF`, `LPOF`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`, and `STOP`, plus
+`PLOF`, `LPOF`, `DLAY`, `RTRG`, `IRTG`, `KILL`, `HOP `, `PROB`, `TABL`, and
+`STOP`, plus
 the custom fork's `FLTR`/`FCUT`/`FRES`, `CRSH`, `ECHO`/`ETIM`/`EFBK`, `CHOR`,
-`FLNG`, and `RVRB` audio commands. Instrument and track effects are separate,
+`FLNG`, `RVRB`, `FBMX`/`FBTN`, `LEGA`, and `PFIN` audio commands, and
+`MVEL`/`MDCC`/`MDPG` MIDI commands. Instrument and track effects are separate,
 instance-owned processors; all delay/reverb storage is allocated in `prepare`,
 and no legacy service singleton is linked into the host.
 
@@ -74,14 +76,13 @@ slice markers, and custom echo/rendered-reverb fields. Named future values are
 retained instead of silently discarded. The codec bounds-checks and imports
 both current plain XML and the legacy length-prefixed LZ stream.
 
-`plugin/src/project/PartCompiler.*` is the intentionally narrow bridge from a
-full custom-project snapshot into the editable single-part runtime. It selects the
-first arranged phrase, applies its chain transpose, copies both command columns
-and probability, selects the referenced sample or MIDI instrument, and compiles
-the active three-lane table. The host shell resolves and decodes project/sample
-files off the realtime path, publishes immutable sample data, and embeds both
-assets for portable host-state recall. Full-project mode consumes the same
-snapshot directly instead of expanding this single-part projection.
+`plugin/src/project/PartCompiler.*` projects the first arranged song lane into
+the editable runtime. It compacts up to 16 referenced chains, phrases, and
+tables, rewrites local references, copies both command columns and probability,
+and selects the lane's referenced sample or MIDI instrument. This is distinct
+from full-project loading: `I` creates an editable Redux-style part, while `P`
+activates the read-only eight-lane engine. Project/sample decoding stays off the
+realtime path and portable host state embeds the resolved sample and bank data.
 
 `ProjectSequencer`, `ProjectRuntime`, and `ProjectEngine` now consume that full
 snapshot directly. The sequencer owns eight independent song/chain/phrase and
@@ -104,6 +105,9 @@ buffers, and creates editable one- or eight-track Live MIDI arrangements with
 tempo, transpose, groove, DLAY, MVEL, probability, and STOP. HOP control flow
 is explicitly linearized because a static Live clip has no equivalent. SDK
 beta.1 cannot insert third-party plug-ins, so VST3 insertion remains manual.
+The same Extension exports Live MIDI clips to structurally valid Piggy projects
+and uses the SDK's pre-FX render/resource APIs to commit selected Piggy lanes to
+new Live audio tracks.
 
 ## Extraction rules
 
