@@ -67,6 +67,8 @@ the custom fork's `FLTR`/`FCUT`/`FRES`, `CRSH`, `ECHO`/`ETIM`/`EFBK`, `CHOR`,
 `MVEL`/`MDCC`/`MDPG` MIDI commands. Instrument and track effects are separate,
 instance-owned processors; all delay/reverb storage is allocated in `prepare`,
 and no legacy service singleton is linked into the host.
+Single-part MIDI output has host-saved channel, velocity-scale, and slice-length
+controls; imported MIDI instruments initialize those values from the project.
 
 `plugin/src/project/ProjectSnapshot.*` and `ProjectCodec.*` now form the
 off-thread full-project boundary. The XML loader is bounded to the same 16 MiB

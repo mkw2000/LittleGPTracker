@@ -51,6 +51,9 @@ enum PiggyParameterId {
     kPiggyParameterMacro8,
     kPiggyParameterActivePhrase,
     kPiggyParameterActiveChainRow,
+    kPiggyParameterMidiChannel,
+    kPiggyParameterMidiVelocity,
+    kPiggyParameterMidiLength,
     kPiggyParameterCount
 };
 

@@ -90,6 +90,9 @@ protected:
             activePhrase_ = clampBank(value);
         } else if (index == kPiggyParameterActiveChainRow) {
             activeChainRow_ = clampBank(value);
+        } else if (index >= kPiggyParameterMidiChannel &&
+                   index <= kPiggyParameterMidiLength) {
+            midi_[index - kPiggyParameterMidiChannel] = value;
         }
         repaint();
     }
@@ -150,7 +153,7 @@ protected:
         if (!projectMode_ && (pressed & GamepadA)) activateField();
         if (!projectMode_ && (pressed & GamepadB)) clearField();
         if (pressed & GamepadX) {
-            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 6);
+            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 8);
             column_ = 0;
         }
         if (!projectMode_ && (pressed & GamepadY)) cycleCommand(1);
@@ -236,6 +239,8 @@ protected:
                 drawEffectsRow(offsetX, offsetY, scale, logicalY, row);
             } else if (page_ == Page::Slices) {
                 drawSliceRow(offsetX, offsetY, scale, logicalY, row);
+            } else if (page_ == Page::Midi) {
+                drawMidiRow(offsetX, offsetY, scale, logicalY, row);
             } else {
                 drawPerformanceRow(offsetX, offsetY, scale, logicalY, row);
             }
@@ -297,7 +302,7 @@ protected:
             cycleCommand(1);
             break;
         case 't':
-            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 7);
+            page_ = static_cast<Page>((static_cast<int>(page_) + 1) % 8);
             column_ = 0;
             break;
         case '[':
@@ -368,7 +373,7 @@ protected:
 
 private:
     enum class Page {
-        Phrase, Chain, Table, Sample, Effects, Slices, Performance
+        Phrase, Chain, Table, Sample, Effects, Slices, Midi, Performance
     };
 
     static int clampBank(float value) noexcept
@@ -424,6 +429,9 @@ private:
         case Page::Slices:
             std::snprintf(title, sizeof(title), "MANUAL SLICES / WAVEFORM");
             break;
+        case Page::Midi:
+            std::snprintf(title, sizeof(title), "MIDI OUTPUT");
+            break;
         case Page::Performance:
             std::snprintf(title, sizeof(title), "PERFORMANCE / MACROS");
             break;
@@ -440,6 +448,7 @@ private:
         case Page::Sample: return "ROW SAMPLE SETTING          VALUE";
         case Page::Effects: return "ROW EFFECT SETTING          VALUE";
         case Page::Slices: return "ROW MARKER     CLICK WAVEFORM TO ADD/REMOVE";
+        case Page::Midi: return "ROW MIDI SETTING            VALUE";
         case Page::Performance: return "ROW CONTROL                VALUE";
         }
         return "";
@@ -454,6 +463,7 @@ private:
         case Page::Sample:
         case Page::Effects:
         case Page::Slices:
+        case Page::Midi:
         case Page::Performance: return 1;
         }
         return 1;
@@ -547,6 +557,8 @@ private:
                 removeMarker(cursor_);
             else
                 addMarker(sampleEditor_.frameCount / 2);
+        } else if (page_ == Page::Midi) {
+            changeMidiValue(1);
         } else if (page_ == Page::Performance) {
             changeValue(1);
         } else if (commandColumn()) {
@@ -591,6 +603,8 @@ private:
             changeEffectsValue(amount);
         } else if (page_ == Page::Slices) {
             changeMarkerValue(amount);
+        } else if (page_ == Page::Midi) {
+            changeMidiValue(amount);
         } else if (page_ == Page::Performance) {
             changePerformanceValue(amount);
         } else if (commandColumn()) {
@@ -634,6 +648,9 @@ private:
             return;
         } else if (page_ == Page::Slices) {
             if (cursor_ < sampleEditor_.markerCount) removeMarker(cursor_);
+            return;
+        } else if (page_ == Page::Midi) {
+            resetMidiValue();
             return;
         } else if (page_ == Page::Performance) {
             resetPerformanceValue();
@@ -742,6 +759,29 @@ private:
         const int steps = static_cast<int>(std::lround(
             (defaults[saved] - current) / increment));
         changePerformanceValue(steps);
+    }
+
+    void changeMidiValue(int amount)
+    {
+        if (cursor_ > 2) return;
+        const uint32_t parameter = kPiggyParameterMidiChannel + cursor_;
+        const float increment = cursor_ == 1 ? 0.01f : 1.0f;
+        const float minimum = cursor_ == 0 ? 1.0f : 0.0f;
+        const float maximum = cursor_ == 0 ? 16.0f :
+            cursor_ == 1 ? 1.0f : 255.0f;
+        const float value = std::clamp(
+            midi_[cursor_] + amount * increment, minimum, maximum);
+        setParameterValue(parameter, value);
+        parameterChanged(parameter, value);
+    }
+
+    void resetMidiValue()
+    {
+        static constexpr float defaults[3] = {1.0f, 1.0f, 0.0f};
+        if (cursor_ > 2) return;
+        const uint32_t parameter = kPiggyParameterMidiChannel + cursor_;
+        setParameterValue(parameter, defaults[cursor_]);
+        parameterChanged(parameter, defaults[cursor_]);
     }
 
     std::int64_t sampleEndFrame() const noexcept
@@ -1157,6 +1197,32 @@ private:
         drawTextPixels(offsetX, offsetY, scale, 192, y, value, kHighlight);
     }
 
+    void drawMidiRow(float offsetX, float offsetY, float scale,
+                     float y, int row)
+    {
+        static constexpr const char* labels[3] = {
+            "CHANNEL", "VELOCITY SCALE", "NOTE LENGTH"
+        };
+        if (row >= 3) {
+            drawTextPixels(offsetX, offsetY, scale, 36, y, "--", kDim);
+            return;
+        }
+        char value[16]{};
+        if (row == 0)
+            std::snprintf(value, sizeof(value), "%02d",
+                          static_cast<int>(std::lround(midi_[0])));
+        else if (row == 1)
+            std::snprintf(value, sizeof(value), "%03d%%",
+                          static_cast<int>(std::lround(midi_[1] * 100.0f)));
+        else if (midi_[2] < 0.5f)
+            std::snprintf(value, sizeof(value), "NEXT NOTE");
+        else
+            std::snprintf(value, sizeof(value), "%03d SLICES",
+                          static_cast<int>(std::lround(midi_[2])));
+        drawTextPixels(offsetX, offsetY, scale, 36, y, labels[row], kForeground);
+        drawTextPixels(offsetX, offsetY, scale, 192, y, value, kHighlight);
+    }
+
     void drawWaveform(float offsetX, float offsetY, float scale)
     {
         const float left = 110.0f;
@@ -1273,6 +1339,7 @@ private:
     std::array<float, 4> performance_{{0.0f, 1.0f, 1.0f, 36.0f}};
     std::array<float, 8> macros_{{1.0f, 0.5f, 0.5f, 0.5f,
                                   0.5f, 0.5f, 0.5f, 0.5f}};
+    std::array<float, 3> midi_{{1.0f, 1.0f, 0.0f}};
     std::string sampleName_ = "NO SAMPLE";
     std::string partSourceName_ = "NO PART SOURCE";
     std::string projectName_ = "NO PROJECT";

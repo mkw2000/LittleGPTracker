@@ -61,6 +61,11 @@ The editable part workflow is:
    selected phrase. Route Piggy's MIDI output to another Live instrument when
    a MIDI-only or hybrid sequencer part is desired.
 
+The MIDI page sets the instance's 1-16 output channel, velocity scale, and
+note length in Piggy slices. A zero length sustains until the next note; an
+imported MIDI instrument initializes these controls from its saved channel,
+volume, and note-length values.
+
 Supported assets are mono or stereo RIFF/WAVE files containing 8/16/24/32-bit
 integer PCM or 32-bit float PCM. The selected WAV is embedded into VST3 state
 for portable Live Set recall; individual files are capped at 256 MiB.

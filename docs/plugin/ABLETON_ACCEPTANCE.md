@@ -14,6 +14,8 @@ projects and samples unchanged.
 - Route Piggy's MIDI output to another Live instrument in MIDI and Hybrid
   modes. Confirm note timing and probability; confirm Audio mode suppresses
   MIDI output.
+- Check two non-default MIDI channels, velocity scaling, zero-length sustain,
+  and a fixed slice length, then save/reopen the Set and confirm recall.
 - Play incoming MIDI to audition and transpose the part.
 - Save, close, and reopen the Live Set after moving the source WAV. The
   embedded sample must restore without the original path.

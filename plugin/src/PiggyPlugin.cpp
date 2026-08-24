@@ -56,6 +56,9 @@ public:
                 ? 1.0f : 0.5f);
         parameters_[kPiggyParameterActivePhrase].store(0.0f);
         parameters_[kPiggyParameterActiveChainRow].store(0.0f);
+        parameters_[kPiggyParameterMidiChannel].store(1.0f);
+        parameters_[kPiggyParameterMidiVelocity].store(1.0f);
+        parameters_[kPiggyParameterMidiLength].store(0.0f);
         sampleRateChanged(getSampleRate());
         resetSampleSettings();
     }
@@ -285,6 +288,31 @@ protected:
             parameter.ranges.max = 15.0f;
             parameter.ranges.def = 0.0f;
             break;
+        case kPiggyParameterMidiChannel:
+            parameter.hints = kParameterIsAutomatable | kParameterIsInteger;
+            parameter.name = "MIDI channel";
+            parameter.symbol = "midi_channel";
+            parameter.ranges.min = 1.0f;
+            parameter.ranges.max = 16.0f;
+            parameter.ranges.def = 1.0f;
+            break;
+        case kPiggyParameterMidiVelocity:
+            parameter.hints = kParameterIsAutomatable;
+            parameter.name = "MIDI velocity scale";
+            parameter.symbol = "midi_velocity_scale";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 1.0f;
+            parameter.ranges.def = 1.0f;
+            break;
+        case kPiggyParameterMidiLength:
+            parameter.hints = kParameterIsAutomatable | kParameterIsInteger;
+            parameter.name = "MIDI note length";
+            parameter.symbol = "midi_note_length";
+            parameter.unit = "slices";
+            parameter.ranges.min = 0.0f;
+            parameter.ranges.max = 255.0f;
+            parameter.ranges.def = 0.0f;
+            break;
         }
     }
 
@@ -491,6 +519,7 @@ protected:
         trackEffects_.reset();
         instrumentEffects_.reset();
         activeMidiNote_ = -1;
+        activeMidiRemaining_ = 0;
         triggerTranspose_ = 0;
         launcher_.reset();
         pendingPartStep_ = {};
@@ -505,6 +534,7 @@ protected:
     {
         sampleVoice_.stop();
         activeMidiNote_ = -1;
+        activeMidiRemaining_ = 0;
         launcher_.stop();
         pendingPartStep_ = {};
         transport_.reset();
@@ -560,6 +590,7 @@ protected:
         if ((!position.playing || !midiEnabled) && activeMidiNote_ >= 0) {
             sendNote(false, activeMidiNote_, 0, 0);
             activeMidiNote_ = -1;
+            activeMidiRemaining_ = 0;
         }
         if (!position.playing && auditionMidiNote_ < 0)
             sampleVoice_.stop();
@@ -763,6 +794,11 @@ private:
     void processPartSlice(const piggy::host::SliceBoundary& boundary,
                           bool midiEnabled, bool audioEnabled) noexcept
     {
+        if (activeMidiRemaining_ > 0 && --activeMidiRemaining_ == 0 &&
+            activeMidiNote_ >= 0) {
+            sendNote(false, activeMidiNote_, 0, boundary.frameOffset);
+            activeMidiNote_ = -1;
+        }
         if (pendingPartStep_.active &&
             boundary.absoluteSlice >= pendingPartStep_.targetSlice) {
             const piggy::host::PartStep delayed = pendingPartStep_.step;
@@ -831,17 +867,16 @@ private:
                 }
         }
 
-        if (activeMidiNote_ >= 0) {
-            sendNote(false, activeMidiNote_, 0, frameOffset);
-            activeMidiNote_ = -1;
-        }
         std::uint8_t probability = row.probability;
         for (const piggy::host::CommandCell& command : row.commands)
             if (command.is("PROB"))
                 probability = static_cast<std::uint8_t>(command.parameter);
 
         commandMidiVelocity_ = static_cast<std::uint8_t>(std::clamp<int>(
-            static_cast<int>(row.velocity) * step.velocity / 127, 1, 127));
+            static_cast<int>(std::lround(
+                static_cast<int>(row.velocity) * step.velocity / 127.0f *
+                std::clamp(parameters_[kPiggyParameterMidiVelocity].load(
+                    std::memory_order_relaxed), 0.0f, 1.0f))), 1, 127));
         const int previousPitchBase = currentPitchBase_;
         const piggy::host::CommandCell* legato = nullptr;
         for (const piggy::host::CommandCell& command : row.commands)
@@ -864,8 +899,13 @@ private:
             const int velocity = commandMidiVelocity_;
 
             if (midiEnabled) {
+                if (activeMidiNote_ >= 0)
+                    sendNote(false, activeMidiNote_, 0, frameOffset);
                 sendNote(true, note, velocity, frameOffset);
                 activeMidiNote_ = note;
+                activeMidiRemaining_ = static_cast<int>(std::lround(
+                    parameters_[kPiggyParameterMidiLength].load(
+                        std::memory_order_relaxed)));
             }
 
             if (audioEnabled) {
@@ -903,7 +943,12 @@ private:
         MidiEvent event{};
         event.frame = frameOffset;
         event.size = 3;
-        event.data[0] = static_cast<std::uint8_t>(noteOn ? 0x90 : 0x80);
+        const std::uint8_t channel = static_cast<std::uint8_t>(std::clamp<int>(
+            static_cast<int>(std::lround(parameters_[
+                kPiggyParameterMidiChannel].load(std::memory_order_relaxed))),
+            1, 16) - 1);
+        event.data[0] = static_cast<std::uint8_t>(
+            (noteOn ? 0x90 : 0x80) | channel);
         event.data[1] = static_cast<std::uint8_t>(note & 0x7F);
         event.data[2] = static_cast<std::uint8_t>(velocity & 0x7F);
         writeMidiEvent(event);
@@ -928,7 +973,11 @@ private:
         MidiEvent event{};
         event.frame = frameOffset;
         event.size = (status & 0xf0) == 0xc0 ? 2 : 3;
-        event.data[0] = status;
+        const std::uint8_t channel = static_cast<std::uint8_t>(std::clamp<int>(
+            static_cast<int>(std::lround(parameters_[
+                kPiggyParameterMidiChannel].load(std::memory_order_relaxed))),
+            1, 16) - 1);
+        event.data[0] = static_cast<std::uint8_t>(status | channel);
         event.data[1] = data1;
         event.data[2] = data2;
         writeMidiEvent(event);
@@ -1292,6 +1341,9 @@ private:
             return;
         }
         resetSampleSettings();
+        parameters_[kPiggyParameterMidiChannel].store(1.0f);
+        parameters_[kPiggyParameterMidiVelocity].store(1.0f);
+        parameters_[kPiggyParameterMidiLength].store(0.0f);
         publishedProject_.store(nullptr, std::memory_order_release);
         {
             std::lock_guard<std::mutex> lock(sampleStateMutex_);
@@ -1553,6 +1605,12 @@ private:
         updateStateValue(PIGGY_STATE_MODE, "part");
 
         resetSampleSettings();
+        parameters_[kPiggyParameterMidiChannel].store(static_cast<float>(
+            std::clamp(part.midiInstrument.channel + 1, 1, 16)));
+        parameters_[kPiggyParameterMidiVelocity].store(std::clamp(
+            part.midiInstrument.volume / 255.0f, 0.0f, 1.0f));
+        parameters_[kPiggyParameterMidiLength].store(static_cast<float>(
+            std::clamp(part.midiInstrument.noteLengthTicks, 0, 255)));
         if (part.instrumentKind == piggy::project::InstrumentKind::Sample) {
             applySampleSettings(part.sampleInstrument);
             const std::string resolved = piggy::project::resolveProjectSamplePath(
@@ -1717,6 +1775,7 @@ private:
     double sampleRate_ = 44100.0;
     std::uint32_t stepFrames_ = 5513;
     int activeMidiNote_ = -1;
+    int activeMidiRemaining_ = 0;
     int auditionMidiNote_ = -1;
     int triggerTranspose_ = 0;
     std::uint32_t randomState_ = 0x6D2B79F5U;
