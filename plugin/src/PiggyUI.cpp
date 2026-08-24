@@ -88,6 +88,8 @@ protected:
         } else if (std::strcmp(key, PIGGY_STATE_PROJECT_PATH) == 0) {
             projectName_ = baseName(value);
             if (projectName_.empty()) projectName_ = "NO PROJECT";
+        } else if (std::strcmp(key, PIGGY_STATE_MODE) == 0) {
+            projectMode_ = std::strcmp(value, "project") == 0;
         } else {
             return;
         }
@@ -110,6 +112,7 @@ protected:
 
         drawText(offsetX, offsetY, scale, 1, 1, "PIGGY", kCursor);
         drawText(offsetX, offsetY, scale, 8, 1,
+                 projectMode_ ? "PROJECT PLAYBACK / 8 TRACKS" :
                  page_ == Page::Phrase ? "HOST PHRASE 00" : "TABLE 00 / 3 LANES",
                  kForeground);
         drawText(offsetX, offsetY, scale, 30, 1,
@@ -164,8 +167,10 @@ protected:
         drawText(offsetX, offsetY, scale, 22, 26,
                  "[P] LOAD PROJECT", kHighlight);
         drawText(offsetX, offsetY, scale, 1, 27,
+                 projectMode_ ? "PROJECT IS READ ONLY IN THIS EDITOR" :
                  "T PAGE TAB FIELD  LEFT/RIGHT VALUE", kForeground);
         drawText(offsetX, offsetY, scale, 1, 29,
+                 projectMode_ ? "L LOAD WAV TO EDIT A PART  P RELOAD" :
                  "A EDIT C COMMAND S CLEAR L LOAD WAV", kDim);
     }
 
@@ -182,9 +187,11 @@ protected:
             cursor_ = (cursor_ + 1) % 16;
             break;
         case kKeyLeft:
+            if (projectMode_) break;
             changeValue(-1);
             break;
         case kKeyRight:
+            if (projectMode_) break;
             changeValue(1);
             break;
         case kKeyTab:
@@ -193,14 +200,17 @@ protected:
         case 'a':
         case kKeyEnter:
         case kKeySpace:
+            if (projectMode_) break;
             activateField();
             break;
         case 's':
         case kKeyDelete:
         case kKeyBackspace:
+            if (projectMode_) break;
             clearField();
             break;
         case 'c':
+            if (projectMode_) break;
             cycleCommand(1);
             break;
         case 't':
@@ -500,6 +510,7 @@ private:
     Page page_ = Page::Phrase;
     std::string sampleName_ = "NO SAMPLE";
     std::string projectName_ = "NO PROJECT";
+    bool projectMode_ = false;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PiggyUI)
 };

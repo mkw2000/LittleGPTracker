@@ -219,6 +219,12 @@ protected:
             state.label = "Embedded Piggy project samples";
             state.hints = kStateIsBase64Blob | kStateIsOnlyForDSP;
             break;
+        case kPiggyStateMode:
+            state.key = PIGGY_STATE_MODE;
+            state.label = "Piggy playback mode";
+            state.hints = kStateIsHostWritable;
+            state.defaultValue = "part";
+            break;
         }
     }
 
@@ -239,6 +245,9 @@ protected:
             return String(projectBlob_.c_str());
         if (std::strcmp(key, PIGGY_STATE_PROJECT_ASSETS) == 0)
             return String(projectAssetsBlob_.c_str());
+        if (std::strcmp(key, PIGGY_STATE_MODE) == 0)
+            return publishedProject_.load(std::memory_order_acquire) == nullptr
+                ? String("part") : String("project");
         return String();
     }
 
@@ -263,6 +272,10 @@ protected:
             loadProjectBlob(value);
         else if (std::strcmp(key, PIGGY_STATE_PROJECT_ASSETS) == 0)
             loadProjectAssets(value);
+        else if (std::strcmp(key, PIGGY_STATE_MODE) == 0) {
+            // Informational state for UI/host recall. The embedded project
+            // blob remains the authority that activates project playback.
+        }
     }
 
     void sampleRateChanged(double newSampleRate) override
@@ -764,9 +777,23 @@ private:
     void loadSamplePath(const char* path)
     {
         if (path[0] == '\0') return;
+        piggy::audio::WavLoadResult loaded = piggy::audio::loadWavFile(path);
+        if (!loaded) {
+            publishLoadedSample(std::move(loaded), path, true);
+            return;
+        }
         resetSampleSettings();
         publishedProject_.store(nullptr, std::memory_order_release);
-        publishLoadedSample(piggy::audio::loadWavFile(path), path, true);
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            projectPath_.clear();
+            projectBlob_.clear();
+            projectAssetsBlob_.clear();
+            projectError_.clear();
+        }
+        updateStateValue(PIGGY_STATE_PROJECT_PATH, "");
+        updateStateValue(PIGGY_STATE_MODE, "part");
+        publishLoadedSample(std::move(loaded), path, true);
     }
 
     void loadSampleBlob(const char* value)
@@ -934,6 +961,7 @@ private:
                 projectRuntimes_.push_back(std::move(runtime));
             }
             publishedProject_.store(pointer, std::memory_order_release);
+            updateStateValue(PIGGY_STATE_MODE, "project");
         }
     }
 
