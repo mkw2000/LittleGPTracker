@@ -109,7 +109,7 @@ void SliceEditorModal::DrawView() {
     DrawString(1, 17, "SELECT preview A mark UP/DN jump", props);
     DrawString(1, 18, "LEFT/RIGHT L=fine R=coarse", props);
     DrawString(1, 19, "L+UP/DN zoom R+UP auto R+A one", props);
-    DrawString(1, 20, "R+SEL all START apply B cancel", props);
+    DrawString(1, 20, "R+DOWN all START apply B cancel", props);
 }
 
 void SliceEditorModal::DrawOverlay() {
@@ -474,7 +474,7 @@ void SliceEditorModal::ProcessButtonMask(unsigned short mask, bool pressed) {
         isDirty_ = true;
         return;
     }
-    if ((mask & EPBM_R) && (mask & EPBM_SELECT)) {
+    if ((mask & EPBM_R) && (mask & EPBM_DOWN)) {
         extractAllSlices();
         isDirty_ = true;
         return;
@@ -489,7 +489,7 @@ void SliceEditorModal::ProcessButtonMask(unsigned short mask, bool pressed) {
         isDirty_ = true;
         return;
     }
-    if (mask == EPBM_SELECT) {
+    if (mask & EPBM_SELECT) {
         previewCurrentSlice();
         isDirty_ = true;
         return;

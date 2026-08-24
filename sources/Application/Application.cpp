@@ -51,7 +51,18 @@ bool Application::Init(GUICreateWindowParams &params) {
   audio->Init() ;
 	CommandDispatcher::GetInstance()->Init() ;
   initMidiInput();
-	ControlRoom::GetInstance()->LoadMapping("bin:mapping.xml") ;
+	ControlRoom *controlRoom=ControlRoom::GetInstance() ;
+	controlRoom->LoadMapping("bin:mapping.xml") ;
+#ifdef PLATFORM_PSP
+	// Older PSP mapping.xml files predate the SELECT event entirely. Keep the
+	// physical SELECT button useful when users update only EBOOT.PBP, while
+	// respecting a custom /event/select mapping when one is present.
+	AssignableControlNode *selectNode=
+	    controlRoom->GetControlNode(URL_EVENT_SELECT) ;
+	if (selectNode && !selectNode->GetSourceChannel()) {
+		controlRoom->Attach(URL_EVENT_SELECT,"but:0:10") ;
+	}
+#endif
 	return true ;
 } ;
 

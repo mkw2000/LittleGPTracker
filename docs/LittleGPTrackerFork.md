@@ -27,7 +27,7 @@ The existing baseline commit is kept intact. Follow-up work is grouped by behavi
 
 - Adds a compact waveform editor for up to 16 persistent manual slices while retaining the existing equal-slice behavior for old projects.
 - Adds `SELECT` slice audition, `R+UP` transient auto-slicing, cursor-centered `L+UP`/`L+DOWN` waveform zoom, and incremental cursor redraws to reduce PSP scrubbing flicker.
-- Adds `R+A` to extract the selected slice into the next free instrument and `R+SELECT` to extract every slice. Extracted instruments share the source WAV, preserve the source instrument's sound settings, and get independent one-shot start/end bounds without changing the source instrument.
+- Adds `R+A` to extract the selected slice into the next free instrument and `R+DOWN` to extract every slice. Extracted instruments share the source WAV, preserve the source instrument's sound settings, and get independent one-shot start/end bounds without changing the source instrument.
 - Adds explicit `Resample mix` capture in Instrument View. It records the stereo master, including realtime effects, into a numbered project WAV and assigns it to the selected instrument when playback stops.
 - Adds phrase-note probability with `PROB --bb`; `00` never triggers, `FF` always triggers, and a failed note leaves the currently playing voice alone.
 

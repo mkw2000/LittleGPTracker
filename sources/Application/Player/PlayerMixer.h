@@ -31,6 +31,7 @@ public:
 	void StartInstrument(int channel,I_Instrument *instrument,unsigned char note,bool newInstrument) ;
 	bool StartSlicePreview(int channel, SampleInstrument *instrument,
 	                       int start, int end) ;
+	void StopSlicePreview() ;
 	void StopInstrument(int channel) ;
 	bool ProcessFXCommand(int channel, FourCC command,
 	                      unsigned short parameter) ;
@@ -75,6 +76,11 @@ private:
 
 	AudioFileStreamer fileStreamer_ ;
 	PlayerChannel *channel_[SONG_CHANNEL_COUNT] ;
+	bool slicePreviewActive_ ;
+	int slicePreviewChannel_ ;
+	bool slicePreviewWasMuted_ ;
+
+	void RestoreSlicePreviewChannel() ;
 
 	// store trigger notes, 0xFF = none
 	

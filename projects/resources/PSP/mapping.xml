@@ -13,7 +13,9 @@
         <MAP src="but:0:5" dst="/event/rshoulder" />
         <MAP src="but:0:4" dst="/event/lshoulder" />
         <MAP src="but:0:11" dst="/event/start" />
-<!-- Map select to rshoulder (LSDJ/M8 style
+        <MAP src="but:0:10" dst="/event/select" />
+<!-- To map select to rshoulder instead (LSDJ/M8 style), remove the line above
+     and enable this one:
         <MAP src="but:0:10" dst="/event/rshoulder" />
 -->
 <!--

@@ -1204,9 +1204,8 @@ bool Player::PreviewSlice(SampleInstrument *instrument, int start, int end) {
 }
 
 void Player::StopSlicePreview() {
-    if (isRunning_ || !viewData_) return;
     mixer_->Lock();
-    mixer_->StopInstrument(viewData_->songX_);
+    mixer_->StopSlicePreview();
     mixer_->Unlock();
 }
 

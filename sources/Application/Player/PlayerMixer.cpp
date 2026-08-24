@@ -13,6 +13,9 @@
 #include <stdlib.h>
 
 PlayerMixer::PlayerMixer() {
+	slicePreviewActive_ = false;
+	slicePreviewChannel_ = -1;
+	slicePreviewWasMuted_ = false;
 
     for (int i = 0; i < SONG_CHANNEL_COUNT; i++) {
         lastInstrument_[i] = 0;
@@ -50,6 +53,7 @@ bool PlayerMixer::Init(Project *project) {
 } ;
 
 void PlayerMixer::Close()  {
+	StopSlicePreview() ;
 
 	for (int i=0;i<SONG_CHANNEL_COUNT;i++) {
 		channel_[i]->Reset() ;
@@ -117,8 +121,17 @@ void PlayerMixer::Update(Observable &o,I_ObservableData *d) {
   Mixer *mixer = Mixer::GetInstance();
 
   for (int i=0;i<SONG_CHANNEL_COUNT;i++) {
-      channel_[i]->SetMixBus(mixer->GetBus(i));
-      channel_[i]->SetVolume(fl2fp(mixer->GetChannelVolume(i) / 255.0f));
+      if (slicePreviewActive_ && i == slicePreviewChannel_) {
+          // Auditioning must remain audible even when the tracker channel is
+          // muted, turned down, or assigned to a quiet submix.  Route only
+          // the temporary preview straight to the stream/master bus.
+          channel_[i]->SetMixBus(STREAM_MIX_BUS);
+          channel_[i]->SetVolume(i2fp(1));
+      } else {
+          channel_[i]->SetMixBus(mixer->GetBus(i));
+          channel_[i]->SetVolume(
+              fl2fp(mixer->GetChannelVolume(i) / 255.0f));
+      }
       channel_[i]->SetHPFMode((unsigned char)mixer->GetChannelHPF(i));
       channel_[i]->SetLPFFreq(mixer->GetChannelLPF(i));
   }
@@ -131,6 +144,7 @@ void PlayerMixer::Update(Observable &o,I_ObservableData *d) {
 
 
 void PlayerMixer::StartInstrument(int channel,I_Instrument *instrument,unsigned char note,bool newInstrument)  {
+	if (slicePreviewActive_) StopSlicePreview() ;
 	channel_[channel]->StartInstrument(instrument,note,newInstrument) ;
 	lastInstrument_[channel]=instrument ;
 	notes_[channel]=note ;
@@ -140,15 +154,55 @@ void PlayerMixer::StartInstrument(int channel,I_Instrument *instrument,unsigned 
 bool PlayerMixer::StartSlicePreview(int channel, SampleInstrument *instrument,
                                     int start, int end) {
     if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return false;
+    StopSlicePreview();
+
+    slicePreviewActive_ = true;
+    slicePreviewChannel_ = channel;
+    slicePreviewWasMuted_ = channel_[channel]->IsMuted();
+    channel_[channel]->SetMute(false);
+    channel_[channel]->SetMixBus(STREAM_MIX_BUS);
+    channel_[channel]->SetVolume(i2fp(1));
+
     bool started = channel_[channel]->StartSlicePreview(instrument, start, end);
     if (started) {
         lastInstrument_[channel] = instrument;
         notes_[channel] = 0xFF;
+    } else {
+        RestoreSlicePreviewChannel();
     }
     return started;
 }
 
+void PlayerMixer::RestoreSlicePreviewChannel() {
+    if (!slicePreviewActive_) return;
+
+    int channel = slicePreviewChannel_;
+    if (channel >= 0 && channel < SONG_CHANNEL_COUNT) {
+        Mixer *mixer = Mixer::GetInstance();
+        channel_[channel]->SetMute(slicePreviewWasMuted_);
+        channel_[channel]->SetMixBus(mixer->GetBus(channel));
+        channel_[channel]->SetVolume(
+            fl2fp(mixer->GetChannelVolume(channel) / 255.0f));
+    }
+    slicePreviewActive_ = false;
+    slicePreviewChannel_ = -1;
+}
+
+void PlayerMixer::StopSlicePreview() {
+    if (!slicePreviewActive_) return;
+    int channel = slicePreviewChannel_;
+    if (channel >= 0 && channel < SONG_CHANNEL_COUNT) {
+        channel_[channel]->StopInstrument();
+        notes_[channel] = 0xFF;
+    }
+    RestoreSlicePreviewChannel();
+}
+
 void PlayerMixer::StopInstrument(int channel) {
+    if (slicePreviewActive_ && channel == slicePreviewChannel_) {
+        StopSlicePreview();
+        return;
+    }
     channel_[channel]->StopInstrument() ;
     notes_[channel]=0xFF ;
 }
