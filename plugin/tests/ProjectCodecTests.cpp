@@ -91,6 +91,7 @@ std::string makeProjectFixture()
     xml << "<LITTLEGPTRACKER>"
         << "<PROJECT VERSION=\"1.5\" TABLERATIO=\"1\">"
         << "<PARAMETER NAME=\"tempo\" VALUE=\"142\"/>"
+        << "<PARAMETER NAME=\"softclip\" VALUE=\"3\"/>"
         << "<PARAMETER NAME=\"future project\" VALUE=\"kept\"/>"
         << "</PROJECT><SONG>"
         << hexBuffer("SONG", song)
@@ -132,6 +133,7 @@ void testExactCustomProjectImport()
     const auto& snapshot = *result.snapshot;
     CHECK(snapshot.settings.formatVersion == "1.5");
     CHECK(snapshot.settings.tempo == 142);
+    CHECK(snapshot.settings.softClip == 3);
     CHECK(snapshot.settings.unknownValues.at("future project") == "kept");
     CHECK(snapshot.song[0].chains[0] == 0);
     CHECK(snapshot.chains[0][0].phrase == 0);

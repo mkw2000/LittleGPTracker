@@ -67,6 +67,13 @@ private:
         int retriggerOffset = 0;
         std::uint16_t arpeggio = 0;
         unsigned arpeggioPosition = 0;
+        std::uint8_t highPassMode = 0;
+        std::uint16_t lowPassFrequency = 0;
+        float highPassAlpha = 0.0f;
+        float lowPassAlpha = 0.0f;
+        std::array<float, 2> highPassInput{};
+        std::array<float, 2> highPassOutput{};
+        std::array<float, 2> lowPassOutput{};
     };
 
     static piggy::host::CommandCell convert(
@@ -82,6 +89,9 @@ private:
     void flushMidi(std::size_t track, ProjectEngineTick& output) noexcept;
     void advanceMidiLifetime(std::size_t track,
                              ProjectEngineTick& output) noexcept;
+    void configureMixer(std::size_t track) noexcept;
+    void processMixer(std::size_t track, std::uint32_t frames) noexcept;
+    float processMaster(float sample) const noexcept;
     void stopMidi(std::size_t track, ProjectEngineTick& output) noexcept;
     static int signedByte(std::uint8_t value) noexcept;
 

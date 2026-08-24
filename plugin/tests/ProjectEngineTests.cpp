@@ -141,6 +141,24 @@ void testSameRowMidiVelocityAppliesBeforeNoteOn()
     CHECK(tick.midi[1].data2 == 100);
 }
 
+void testMidiRetriggerRepeatsAtPiggyTickInterval()
+{
+    const auto runtime = makeRuntime();
+    runtime->snapshot->instruments[128].midi.noteLengthTicks = 0;
+    runtime->snapshot->phrases[2][0].commands[0] = {
+        piggy::project::CommandCode('R', 'T', 'R', 'G'), 2};
+    piggy::audio::ProjectEngine engine;
+    CHECK(engine.prepare(48000.0, 64));
+    engine.setRuntime(runtime.get());
+    const auto first = engine.processSlice(0);
+    CHECK(first.midiCount == 2);
+    const auto repeat = engine.processSlice(1);
+    CHECK(repeat.midiCount == 2);
+    CHECK(repeat.midi[0].status == 0x83);
+    CHECK(repeat.midi[1].status == 0x93);
+    CHECK(repeat.midi[1].data2 == 127);
+}
+
 void testPortableProjectAssetPackage()
 {
     const auto runtime = makeRuntime();
@@ -165,6 +183,30 @@ void testPortableProjectAssetPackage()
         restored, truncated, error));
 }
 
+void testProjectMixerGainAndFilters()
+{
+    auto runtime = makeRuntime();
+    runtime->snapshot->mixer.volume[0] = 128;
+    runtime->snapshot->settings.pregain = 50;
+    runtime->snapshot->settings.masterVolume = 50;
+    runtime->snapshot->mixer.highPass[0] = 1;
+    piggy::audio::ProjectEngine engine;
+    CHECK(engine.prepare(48000.0, 64));
+    engine.setRuntime(runtime.get());
+    engine.processSlice(0);
+
+    std::array<std::vector<float>, 18> storage;
+    std::array<float*, 18> outputs{};
+    for (std::size_t channel = 0; channel < outputs.size(); ++channel) {
+        storage[channel].assign(64, 0.0f);
+        outputs[channel] = storage[channel].data();
+    }
+    engine.render(outputs.data(), outputs.size(), 0, 64, 6000, 1.0f);
+    CHECK(std::abs(storage[2][0]) > 0.01f);
+    CHECK(std::abs(storage[2][63]) < std::abs(storage[2][0]));
+    CHECK(std::abs(storage[0][0] / storage[2][0] - 0.0625f) < 1.0e-5f);
+}
+
 } // namespace
 
 int runProjectEngineTests()
@@ -172,6 +214,8 @@ int runProjectEngineTests()
     testEightLaneAudioAndMidi();
     testRuntimeSwapResetsLanes();
     testSameRowMidiVelocityAppliesBeforeNoteOn();
+    testMidiRetriggerRepeatsAtPiggyTickInterval();
     testPortableProjectAssetPackage();
+    testProjectMixerGainAndFilters();
     return failures;
 }

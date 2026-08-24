@@ -5,6 +5,26 @@
 
 namespace piggy::audio {
 
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+
+float onePoleHighPassAlpha(float cutoff, double sampleRate) noexcept
+{
+    const float timeStep = 1.0f / static_cast<float>(sampleRate);
+    const float rc = 1.0f / (2.0f * kPi * cutoff);
+    return rc / (rc + timeStep);
+}
+
+float onePoleLowPassAlpha(float cutoff, double sampleRate) noexcept
+{
+    const float timeStep = 1.0f / static_cast<float>(sampleRate);
+    const float rc = 1.0f / (2.0f * kPi * cutoff);
+    return timeStep / (rc + timeStep);
+}
+
+} // namespace
+
 bool ProjectEngineTick::pushMidi(ProjectMidiMessage message) noexcept
 {
     if (midiCount >= midi.size()) return false;
@@ -62,7 +82,84 @@ void ProjectEngine::reset() noexcept
         lane.retriggerOffset = 0;
         lane.arpeggio = 0;
         lane.arpeggioPosition = 0;
+        lane.highPassInput = {};
+        lane.highPassOutput = {};
+        lane.lowPassOutput = {};
     }
+    for (std::size_t track = 0; track < lanes_.size(); ++track)
+        configureMixer(track);
+}
+
+void ProjectEngine::configureMixer(std::size_t track) noexcept
+{
+    Lane& lane = lanes_[track];
+    lane.highPassMode = 0;
+    lane.lowPassFrequency = 0;
+    lane.highPassAlpha = 0.0f;
+    lane.lowPassAlpha = 0.0f;
+    if (runtime_ == nullptr) return;
+    const auto& mixer = runtime_->snapshot->mixer;
+    lane.highPassMode = std::min<std::uint8_t>(mixer.highPass[track], 2);
+    if (lane.highPassMode != 0)
+        lane.highPassAlpha = onePoleHighPassAlpha(
+            lane.highPassMode == 1 ? 20.0f : 90.0f, sampleRate_);
+    lane.lowPassFrequency = mixer.lowPass[track];
+    if (lane.lowPassFrequency != 0)
+        lane.lowPassAlpha = onePoleLowPassAlpha(
+            static_cast<float>(lane.lowPassFrequency), sampleRate_);
+}
+
+void ProjectEngine::processMixer(std::size_t track,
+                                 std::uint32_t frames) noexcept
+{
+    Lane& lane = lanes_[track];
+    const auto& project = *runtime_->snapshot;
+    const float gain = (project.mixer.volume[track] / 255.0f) *
+        std::clamp(project.settings.pregain / 100.0f, 0.0f, 2.0f);
+    for (std::uint32_t frame = 0; frame < frames; ++frame) {
+        float samples[2] = {scratchLeft_[frame], scratchRight_[frame]};
+        for (std::size_t channel = 0; channel < 2; ++channel) {
+            float value = samples[channel];
+            if (lane.highPassMode != 0) {
+                const float filtered = lane.highPassAlpha *
+                    (lane.highPassOutput[channel] + value -
+                     lane.highPassInput[channel]);
+                lane.highPassInput[channel] = value;
+                lane.highPassOutput[channel] = filtered;
+                value = filtered;
+            }
+            if (lane.lowPassFrequency != 0) {
+                value = lane.lowPassAlpha * value +
+                    (1.0f - lane.lowPassAlpha) * lane.lowPassOutput[channel];
+                lane.lowPassOutput[channel] = value;
+            }
+            samples[channel] = value * gain;
+        }
+        scratchLeft_[frame] = samples[0];
+        scratchRight_[frame] = samples[1];
+    }
+}
+
+float ProjectEngine::processMaster(float sample) const noexcept
+{
+    const auto& settings = runtime_->snapshot->settings;
+    const int mode = std::clamp(settings.softClip, 0, 4);
+    if (mode == 0) return std::clamp(sample, -1.0f, 1.0f);
+    constexpr float alpha[4] = {1.45f, 1.07f, 0.75f, 0.53f};
+    const float shape = alpha[mode - 1];
+    const float maximum = sample >= 0.0f ? 1.0f : -1.0f;
+    const float normalized = sample / maximum / shape;
+    float result = std::abs(normalized) < 1.0f
+        ? maximum * shape *
+            (normalized - normalized * normalized * normalized / 3.0f)
+        : maximum * shape * (2.0f / 3.0f);
+    if (settings.softClipGain != 0) {
+        const float compensation = shape > 1.0f
+            ? 1.0f / (1.0f - 1.0f / (shape * shape * 3.0f))
+            : 1.0f / (shape * (2.0f / 3.0f));
+        result *= compensation;
+    }
+    return std::clamp(result, -1.0f, 1.0f);
 }
 
 const piggy::project::ProjectTrackPosition& ProjectEngine::position(
@@ -122,6 +219,8 @@ void ProjectEngine::startNote(std::size_t track,
         lane.midiRemaining = midi.noteLengthTicks == 0
             ? -1 : midi.noteLengthTicks;
         lane.midiNotePending = true;
+        lane.retriggerInterval = 0;
+        lane.retriggerCounter = 0;
         lane.voice.stop();
         lane.table = midi.table;
     } else if (instrument.kind == piggy::project::InstrumentKind::Sample) {
@@ -232,6 +331,8 @@ void ProjectEngine::processCommand(std::size_t track,
         else if (command.is("MDPG"))
             output.pushMidi({static_cast<std::uint8_t>(0xC0 | channel),
                              static_cast<std::uint8_t>(low & 0x7F), 0});
+        else if (command.is("RTRG"))
+            lane.midiRemaining = low == 0 ? -1 : low;
     }
     if (command.is("VOLM")) {
         lane.volume = low;
@@ -287,11 +388,16 @@ void ProjectEngine::processTable(std::size_t track,
         lane.arpeggioPosition = (lane.arpeggioPosition + 1) & 3U;
     }
     if (lane.retriggerInterval != 0) {
-        if (lane.retriggerCounter > 0) --lane.retriggerCounter;
-        if (lane.retriggerCounter == 0) {
-            startSample(track, std::clamp(
-                lane.note + lane.retriggerOffset, 0, 127), false);
-            lane.retriggerCounter = lane.retriggerInterval;
+        const bool sampleInstrument = lane.instrument >= 0 &&
+            lane.instrument < static_cast<int>(
+                piggy::project::kSampleInstrumentCount);
+        if (sampleInstrument) {
+            if (lane.retriggerCounter > 0) --lane.retriggerCounter;
+            if (lane.retriggerCounter == 0) {
+                startSample(track, std::clamp(
+                    lane.note + lane.retriggerOffset, 0, 127), false);
+                lane.retriggerCounter = lane.retriggerInterval;
+            }
         }
     }
     if (lane.killTicks != 0 && --lane.killTicks == 0) {
@@ -317,8 +423,19 @@ void ProjectEngine::advanceMidiLifetime(
     std::size_t track, ProjectEngineTick& output) noexcept
 {
     Lane& lane = lanes_[track];
-    if (lane.midiRemaining > 0 && --lane.midiRemaining == 0)
+    if (lane.midiRemaining <= 0 || --lane.midiRemaining != 0) return;
+    if (lane.retriggerInterval == 0 || lane.midiNote < 0 ||
+        lane.instrument < 0 || runtime_ == nullptr) {
         stopMidi(track, output);
+        return;
+    }
+    const auto& midi = runtime_->snapshot->instruments[lane.instrument].midi;
+    const std::uint8_t channel = midi.channel & 0x0F;
+    output.pushMidi({static_cast<std::uint8_t>(0x80 | channel),
+                     static_cast<std::uint8_t>(lane.midiNote), 0});
+    output.pushMidi({static_cast<std::uint8_t>(0x90 | channel),
+                     static_cast<std::uint8_t>(lane.midiNote), 127});
+    lane.midiRemaining = lane.retriggerInterval;
 }
 
 ProjectEngineTick ProjectEngine::processSlice(
@@ -374,15 +491,14 @@ void ProjectEngine::render(float** outputs, std::uint32_t outputCount,
                 scratchLeft_.data(), scratchRight_.data(), count, false);
             lane.instrumentEffects.process(
                 scratchLeft_.data(), scratchRight_.data(), count);
+            processMixer(track, count);
             lane.trackEffects.process(
                 scratchLeft_.data(), scratchRight_.data(), count,
                 produced != 0, stepFrames);
-            const float gain = masterLevel *
-                (runtime_->snapshot->mixer.volume[track] / 255.0f);
             const std::uint32_t stem = 2 + static_cast<std::uint32_t>(track) * 2;
             for (std::uint32_t frame = 0; frame < count; ++frame) {
-                const float left = scratchLeft_[frame] * gain;
-                const float right = scratchRight_[frame] * gain;
+                const float left = scratchLeft_[frame] * masterLevel;
+                const float right = scratchRight_[frame] * masterLevel;
                 outputs[0][cursor + frame] += left;
                 outputs[1][cursor + frame] += right;
                 if (stem + 1 < outputCount && outputs[stem] != nullptr &&
@@ -391,6 +507,15 @@ void ProjectEngine::render(float** outputs, std::uint32_t outputCount,
                     outputs[stem + 1][cursor + frame] += right;
                 }
             }
+        }
+        const float projectMaster = std::pow(std::clamp(
+            runtime_->snapshot->settings.masterVolume / 100.0f,
+            0.0f, 1.0f), 4.0f);
+        for (std::uint32_t frame = 0; frame < count; ++frame) {
+            outputs[0][cursor + frame] = processMaster(
+                outputs[0][cursor + frame]) * projectMaster;
+            outputs[1][cursor + frame] = processMaster(
+                outputs[1][cursor + frame]) * projectMaster;
         }
         cursor += count;
     }

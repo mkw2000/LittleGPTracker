@@ -294,6 +294,8 @@ void setProjectParameter(ProjectSnapshot& snapshot, const char* name,
         snapshot.settings.masterVolume = integer;
     else if (std::string(name) == "pregain" && parseInt(value, integer))
         snapshot.settings.pregain = integer;
+    else if (std::string(name) == "softclip" && parseInt(value, integer))
+        snapshot.settings.softClip = integer;
     else if (std::string(name) == "softclipGain" && parseInt(value, integer))
         snapshot.settings.softClipGain = integer;
     else if (std::string(name) == "wrap" && parseBool(value, boolean))
