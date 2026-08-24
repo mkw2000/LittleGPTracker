@@ -19,6 +19,42 @@ int failures = 0;
         }                                                                      \
     } while (false)
 
+void appendU16(std::vector<std::uint8_t>& bytes, std::uint16_t value)
+{
+    bytes.push_back(static_cast<std::uint8_t>(value));
+    bytes.push_back(static_cast<std::uint8_t>(value >> 8));
+}
+
+void appendU32(std::vector<std::uint8_t>& bytes, std::uint32_t value)
+{
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+
+std::vector<std::uint8_t> makeTestWav()
+{
+    constexpr std::uint32_t frames = 256;
+    constexpr std::uint32_t dataBytes = frames * 2;
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(44 + dataBytes);
+    bytes.insert(bytes.end(), {'R', 'I', 'F', 'F'});
+    appendU32(bytes, 36 + dataBytes);
+    bytes.insert(bytes.end(), {'W', 'A', 'V', 'E'});
+    bytes.insert(bytes.end(), {'f', 'm', 't', ' '});
+    appendU32(bytes, 16);
+    appendU16(bytes, 1);
+    appendU16(bytes, 1);
+    appendU32(bytes, 48000);
+    appendU32(bytes, 96000);
+    appendU16(bytes, 2);
+    appendU16(bytes, 16);
+    bytes.insert(bytes.end(), {'d', 'a', 't', 'a'});
+    appendU32(bytes, dataBytes);
+    for (std::uint32_t frame = 0; frame < frames; ++frame)
+        appendU16(bytes, 12000);
+    return bytes;
+}
+
 std::unique_ptr<piggy::project::ProjectRuntime> makeRuntime()
 {
     auto runtime = std::make_unique<piggy::project::ProjectRuntime>();
@@ -29,12 +65,9 @@ std::unique_ptr<piggy::project::ProjectRuntime> makeRuntime()
     project.phrases[1][0].note = 60;
     project.phrases[1][0].instrument = 0;
 
-    auto sample = std::make_unique<piggy::audio::WavSampleAsset>();
-    sample->channelCount = 1;
-    sample->sampleRate = 48000.0;
-    sample->frameCount = 256;
-    sample->rootNote = 60;
-    sample->interleaved.assign(256, 12000);
+    auto loaded = piggy::audio::loadWavBytes(makeTestWav(), "test.wav");
+    auto sample = std::make_unique<piggy::audio::WavSampleAsset>(
+        std::move(loaded.asset));
     runtime->sampleAssets[0] = sample.get();
     runtime->ownedSamples.push_back(std::move(sample));
 
@@ -92,11 +125,36 @@ void testRuntimeSwapResetsLanes()
     CHECK(!engine.active());
 }
 
+void testPortableProjectAssetPackage()
+{
+    const auto runtime = makeRuntime();
+    runtime->sampleAssets[1] = runtime->sampleAssets[0];
+    const std::vector<std::uint8_t> package =
+        piggy::project::encodeProjectAssetPackage(*runtime);
+    CHECK(!package.empty());
+
+    piggy::project::ProjectRuntime restored;
+    restored.snapshot = std::make_unique<piggy::project::ProjectSnapshot>();
+    std::string error;
+    CHECK(piggy::project::applyProjectAssetPackage(
+        restored, package, error));
+    CHECK(restored.ownedSamples.size() == 1);
+    CHECK(restored.sampleAssets[0] != nullptr);
+    CHECK(restored.sampleAssets[0] == restored.sampleAssets[1]);
+    CHECK(restored.sampleAssets[0] &&
+          restored.sampleAssets[0]->frameCount == 256);
+
+    std::vector<std::uint8_t> truncated(package.begin(), package.end() - 1);
+    CHECK(!piggy::project::applyProjectAssetPackage(
+        restored, truncated, error));
+}
+
 } // namespace
 
 int runProjectEngineTests()
 {
     testEightLaneAudioAndMidi();
     testRuntimeSwapResetsLanes();
+    testPortableProjectAssetPackage();
     return failures;
 }

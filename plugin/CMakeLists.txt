@@ -1,4 +1,5 @@
 set(PIGGY_HOST_CORE_SOURCES
+    ${CMAKE_SOURCE_DIR}/sources/Externals/Compression/lz.c
     src/core/CommandState.cpp
     src/core/HostTransport.cpp
     src/core/InstrumentEffects.cpp
@@ -17,7 +18,8 @@ set(PIGGY_HOST_CORE_SOURCES
 find_package(LibXml2 REQUIRED)
 add_library(piggy_host_core STATIC ${PIGGY_HOST_CORE_SOURCES})
 target_include_directories(piggy_host_core PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/sources")
 target_link_libraries(piggy_host_core PUBLIC LibXml2::LibXml2)
 target_compile_features(piggy_host_core PUBLIC cxx_std_17)
 

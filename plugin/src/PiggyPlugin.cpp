@@ -19,7 +19,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -215,6 +214,11 @@ protected:
             state.label = "Embedded Piggy project";
             state.hints = kStateIsBase64Blob | kStateIsOnlyForDSP;
             break;
+        case kPiggyStateProjectAssets:
+            state.key = PIGGY_STATE_PROJECT_ASSETS;
+            state.label = "Embedded Piggy project samples";
+            state.hints = kStateIsBase64Blob | kStateIsOnlyForDSP;
+            break;
         }
     }
 
@@ -233,6 +237,8 @@ protected:
             return String(projectPath_.c_str());
         if (std::strcmp(key, PIGGY_STATE_PROJECT_BLOB) == 0)
             return String(projectBlob_.c_str());
+        if (std::strcmp(key, PIGGY_STATE_PROJECT_ASSETS) == 0)
+            return String(projectAssetsBlob_.c_str());
         return String();
     }
 
@@ -255,6 +261,8 @@ protected:
             loadProjectPath(value);
         else if (std::strcmp(key, PIGGY_STATE_PROJECT_BLOB) == 0)
             loadProjectBlob(value);
+        else if (std::strcmp(key, PIGGY_STATE_PROJECT_ASSETS) == 0)
+            loadProjectAssets(value);
     }
 
     void sampleRateChanged(double newSampleRate) override
@@ -838,36 +846,17 @@ private:
         sampleEchoPingPong_.store(sample.echoPingPong);
     }
 
-    static std::string readProjectText(const std::string& path)
+    static std::vector<std::uint8_t> readProjectBytes(const std::string& path)
     {
         std::ifstream stream(path, std::ios::binary | std::ios::ate);
         if (!stream) return {};
         const std::streamoff length = stream.tellg();
         if (length <= 0 || length > 16 * 1024 * 1024) return {};
-        std::string text(static_cast<std::size_t>(length), '\0');
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));
         stream.seekg(0, std::ios::beg);
-        if (!stream.read(text.data(), length)) return {};
-        return text;
-    }
-
-    std::string resolveProjectSample(const std::string& projectPath,
-                                     const std::string& sampleName) const
-    {
-        namespace fs = std::filesystem;
-        if (sampleName.empty()) return {};
-        const fs::path supplied(sampleName);
-        if (supplied.is_absolute() && fs::exists(supplied))
-            return supplied.string();
-        const fs::path parent = fs::path(projectPath).parent_path();
-        const fs::path candidates[] = {
-            parent / supplied,
-            parent / "samples" / supplied,
-            parent / "Samples" / supplied,
-            parent.parent_path() / "samples" / supplied,
-        };
-        for (const fs::path& candidate : candidates)
-            if (fs::exists(candidate)) return candidate.string();
-        return {};
+        if (!stream.read(reinterpret_cast<char*>(bytes.data()), length))
+            return {};
+        return bytes;
     }
 
     void applyCompiledPart(const piggy::project::CompiledPart& part,
@@ -886,11 +875,11 @@ private:
             return;
         }
         applySampleSettings(part.sampleInstrument);
-        const std::string resolved = resolveProjectSample(
+        const std::string resolved = piggy::project::resolveProjectSamplePath(
             projectPath, part.sampleInstrument.sampleFileName);
         if (!resolved.empty())
             publishLoadedSample(piggy::audio::loadWavFile(resolved),
-                                resolved, true);
+                                resolved, false);
     }
 
     void applyLoadedProject(piggy::project::ProjectLoadResult loaded,
@@ -909,14 +898,36 @@ private:
         std::unique_ptr<piggy::project::ProjectRuntime> runtime =
             piggy::project::compileProjectRuntime(
                 std::move(loaded.snapshot), path);
+        std::string storedAssets;
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            storedAssets = projectAssetsBlob_;
+        }
+        if (runtime && !storedAssets.empty()) {
+            std::vector<std::uint8_t> package;
+            std::string packageError;
+            if (piggy::audio::decodeBase64(storedAssets.c_str(), package) &&
+                piggy::project::applyProjectAssetPackage(
+                    *runtime, package, packageError)) {
+                // The embedded package is authoritative during host recall.
+            }
+        }
         {
             std::lock_guard<std::mutex> lock(sampleStateMutex_);
             if (!path.empty()) projectPath_ = path;
             if (!encodedProject.empty()) projectBlob_ = encodedProject;
+            sampleBlob_.clear();
             projectError_.clear();
         }
         applyCompiledPart(part, path);
         if (runtime) {
+            if (storedAssets.empty()) {
+                const std::vector<std::uint8_t> package =
+                    piggy::project::encodeProjectAssetPackage(*runtime);
+                storedAssets = piggy::audio::encodeBase64(package);
+                std::lock_guard<std::mutex> lock(sampleStateMutex_);
+                projectAssetsBlob_ = storedAssets;
+            }
             const piggy::project::ProjectRuntime* pointer = runtime.get();
             {
                 std::lock_guard<std::mutex> lock(sampleStateMutex_);
@@ -929,14 +940,17 @@ private:
     void loadProjectPath(const char* path)
     {
         if (path[0] == '\0') return;
-        const std::string xml = readProjectText(path);
-        if (xml.empty()) {
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            projectAssetsBlob_.clear();
+        }
+        const std::vector<std::uint8_t> bytes = readProjectBytes(path);
+        if (bytes.empty()) {
             std::lock_guard<std::mutex> lock(sampleStateMutex_);
             projectError_ = "could not read project";
             return;
         }
-        const std::vector<std::uint8_t> bytes(xml.begin(), xml.end());
-        applyLoadedProject(piggy::project::loadProjectXml(xml), path,
+        applyLoadedProject(piggy::project::loadProjectBytes(bytes), path,
                            piggy::audio::encodeBase64(bytes));
     }
 
@@ -945,13 +959,34 @@ private:
         if (value[0] == '\0') return;
         std::vector<std::uint8_t> bytes;
         if (!piggy::audio::decodeBase64(value, bytes)) return;
-        const std::string xml(bytes.begin(), bytes.end());
         std::string path;
         {
             std::lock_guard<std::mutex> lock(sampleStateMutex_);
             path = projectPath_;
         }
-        applyLoadedProject(piggy::project::loadProjectXml(xml), path, value);
+        applyLoadedProject(piggy::project::loadProjectBytes(bytes), path,
+                           value);
+    }
+
+    void loadProjectAssets(const char* value)
+    {
+        if (value[0] == '\0') return;
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            projectAssetsBlob_ = value;
+        }
+        std::string encodedProject;
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lock(sampleStateMutex_);
+            encodedProject = projectBlob_;
+            path = projectPath_;
+        }
+        std::vector<std::uint8_t> projectBytes;
+        if (encodedProject.empty() || !piggy::audio::decodeBase64(
+                encodedProject.c_str(), projectBytes)) return;
+        applyLoadedProject(piggy::project::loadProjectBytes(projectBytes),
+                           path, encodedProject);
     }
 
     std::atomic<float> parameters_[kPiggyParameterCount];
@@ -992,6 +1027,7 @@ private:
     std::string projectPath_;
     std::string projectBlob_;
     std::string projectError_;
+    std::string projectAssetsBlob_;
     std::atomic<const piggy::project::ProjectRuntime*>
         publishedProject_{nullptr};
     const piggy::project::ProjectRuntime* boundProject_ = nullptr;

@@ -52,10 +52,10 @@ three-lane table, probability and both command columns. Sample instruments also
 bring across tuning, level/pan, playback region, loop/reverse mode, automatic or
 manual slices, filter/crusher settings, and custom echo settings. Piggy resolves
 the sample beside the project and in common `samples`/`Samples` subdirectories,
-then embeds both the project XML and resolved WAV in the VST3 state. MIDI
-instruments import as sequencer-only parts. The importer currently supports the
-custom checkout's plain-XML saves; legacy compressed `.lgptsav` files are the
-next codec compatibility step.
+then embeds the project data and all resolved WAVs in the VST3 state. MIDI
+instruments import as sequencer-only parts. The importer accepts both the custom
+checkout's current plain-XML saves and the older length-prefixed LZ-compressed
+`.lgptsav` format.
 
 Loading a project also activates full-project playback. Piggy follows all eight
 song columns through their chains and phrases, using each track's groove,
@@ -63,3 +63,5 @@ transpose, probability, delay, table and instrument state. The main stereo bus
 contains the project mix; eight additional stereo buses named **Track 1**
 through **Track 8** expose post-instrument/track-FX stems for Ableton routing.
 Loading a standalone WAV switches back to the editable single-part workflow.
+The VST3 state embeds a deduplicated package of every resolved project WAV, so
+full-project recall does not require the original sample folders.

@@ -71,8 +71,8 @@ off-thread full-project boundary. The XML loader is bounded to the same 16 MiB
 limit as Piggy and decodes this checkout's song/chain/phrase buffers, 128
 three-lane tables, 32 grooves, mixer values, sample/MIDI instruments, manual
 slice markers, and custom echo/rendered-reverb fields. Named future values are
-retained instead of silently discarded. Legacy compressed saves remain a
-separate compatibility task; current Piggy saves are plain XML.
+retained instead of silently discarded. The codec bounds-checks and imports
+both current plain XML and the legacy length-prefixed LZ stream.
 
 `plugin/src/project/PartCompiler.*` is the intentionally narrow bridge from a
 full custom-project snapshot into today's single-part runtime. It selects the

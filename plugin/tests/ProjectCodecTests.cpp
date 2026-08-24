@@ -1,4 +1,5 @@
 #include "project/ProjectCodec.hpp"
+#include "Externals/Compression/lz.h"
 
 #include <cstdint>
 #include <iostream>
@@ -163,11 +164,38 @@ void testRejectsBadBuffersAndCompressedInput()
     CHECK(compressed.error == piggy::project::ProjectLoadError::InvalidXml);
 }
 
+void testLegacyCompressedProjectImport()
+{
+    const std::string xml = makeProjectFixture();
+    std::vector<unsigned char> input(xml.begin(), xml.end());
+    std::vector<unsigned char> compressed(input.size() * 2 + 16);
+    const int compressedSize = LZ_Compress(
+        input.data(), compressed.data() + 4,
+        static_cast<unsigned int>(input.size()));
+    CHECK(compressedSize > 0);
+    const std::uint32_t size = static_cast<std::uint32_t>(input.size());
+    compressed[0] = static_cast<unsigned char>(size);
+    compressed[1] = static_cast<unsigned char>(size >> 8);
+    compressed[2] = static_cast<unsigned char>(size >> 16);
+    compressed[3] = static_cast<unsigned char>(size >> 24);
+    compressed.resize(static_cast<std::size_t>(compressedSize) + 4);
+
+    const auto result = piggy::project::loadProjectBytes(compressed);
+    CHECK(result);
+    CHECK(result && result.snapshot->settings.tempo == 142);
+
+    compressed.back() = compressed[0];
+    compressed.push_back(0x80);
+    const auto malformed = piggy::project::loadProjectBytes(compressed);
+    CHECK(!malformed);
+}
+
 } // namespace
 
 int runProjectCodecTests()
 {
     testExactCustomProjectImport();
     testRejectsBadBuffersAndCompressedInput();
+    testLegacyCompressedProjectImport();
     return failures;
 }

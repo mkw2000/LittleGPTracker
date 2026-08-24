@@ -31,4 +31,10 @@ std::unique_ptr<ProjectRuntime> compileProjectRuntime(
 std::string resolveProjectSamplePath(const std::string& projectPath,
                                      const std::string& sampleName);
 
+std::vector<std::uint8_t> encodeProjectAssetPackage(
+    const ProjectRuntime& runtime);
+bool applyProjectAssetPackage(ProjectRuntime& runtime,
+                              const std::vector<std::uint8_t>& package,
+                              std::string& error);
+
 } // namespace piggy::project

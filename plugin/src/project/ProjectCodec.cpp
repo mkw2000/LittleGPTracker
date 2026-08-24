@@ -1,5 +1,7 @@
 #include "project/ProjectCodec.hpp"
 
+#include "Externals/Compression/lz.h"
+
 #include <libxml/parser.h>
 #include <libxml/tree.h>
 
@@ -574,14 +576,41 @@ ProjectLoadResult loadProjectFile(const std::string& path)
     if (length <= 0) return fail(ProjectLoadError::InvalidXml, "empty file");
     if (static_cast<std::uint64_t>(length) > kMaximumProjectBytes)
         return fail(ProjectLoadError::FileTooLarge, path);
-    std::string data(static_cast<std::size_t>(length), '\0');
+    std::vector<std::uint8_t> data(static_cast<std::size_t>(length));
     stream.seekg(0, std::ios::beg);
-    if (!stream.read(data.data(), length))
+    if (!stream.read(reinterpret_cast<char*>(data.data()), length))
         return fail(ProjectLoadError::InvalidXml, "short read");
-    if (data.empty() || data[0] != '<')
+    return loadProjectBytes(data);
+}
+
+ProjectLoadResult loadProjectBytes(const std::vector<std::uint8_t>& bytes)
+{
+    if (bytes.empty()) return fail(ProjectLoadError::InvalidXml, "empty file");
+    if (bytes.size() > kMaximumProjectBytes)
+        return fail(ProjectLoadError::FileTooLarge, "project data");
+    if (bytes[0] == '<')
+        return loadProjectXml(std::string(bytes.begin(), bytes.end()));
+    if (bytes.size() <= sizeof(std::uint32_t))
         return fail(ProjectLoadError::LegacyCompressedUnsupported,
-                    "legacy compressed save");
-    return loadProjectXml(data);
+                    "truncated legacy header");
+
+    const std::uint32_t unpackedSize =
+        static_cast<std::uint32_t>(bytes[0]) |
+        static_cast<std::uint32_t>(bytes[1]) << 8 |
+        static_cast<std::uint32_t>(bytes[2]) << 16 |
+        static_cast<std::uint32_t>(bytes[3]) << 24;
+    if (unpackedSize == 0 || unpackedSize > kMaximumProjectBytes)
+        return fail(ProjectLoadError::LegacyCompressedUnsupported,
+                    "invalid legacy output size");
+    std::vector<std::uint8_t> unpacked(unpackedSize);
+    const int result = LZ_UncompressSafe(
+        bytes.data() + sizeof(std::uint32_t),
+        static_cast<unsigned int>(bytes.size() - sizeof(std::uint32_t)),
+        unpacked.data(), unpackedSize);
+    if (result != static_cast<int>(unpackedSize))
+        return fail(ProjectLoadError::LegacyCompressedUnsupported,
+                    "malformed legacy stream");
+    return loadProjectXml(std::string(unpacked.begin(), unpacked.end()));
 }
 
 const char* projectLoadErrorMessage(ProjectLoadError error) noexcept
@@ -597,7 +626,7 @@ const char* projectLoadErrorMessage(ProjectLoadError error) noexcept
     case ProjectLoadError::InvalidValue: return "invalid project value";
     case ProjectLoadError::ValidationFailed: return "invalid project structure";
     case ProjectLoadError::LegacyCompressedUnsupported:
-        return "legacy compressed project is not supported yet";
+        return "invalid legacy compressed project";
     }
     return "unknown project error";
 }

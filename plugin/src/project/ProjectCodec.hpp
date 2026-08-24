@@ -34,6 +34,7 @@ struct ProjectLoadResult {
 };
 
 ProjectLoadResult loadProjectXml(const std::string& xml);
+ProjectLoadResult loadProjectBytes(const std::vector<std::uint8_t>& bytes);
 ProjectLoadResult loadProjectFile(const std::string& path);
 const char* projectLoadErrorMessage(ProjectLoadError error) noexcept;
 
