@@ -13,6 +13,8 @@
 #include <cstring>
 #include <string>
 
+extern "C" void nvgShapeAntiAlias(NVGcontext*, int);
+
 START_NAMESPACE_DISTRHO
 
 namespace {
@@ -187,8 +189,10 @@ protected:
 
     void onNanoDisplay() override
     {
+        if (getWidth() == 0 || getHeight() == 0) return;
         const float scale = std::min(getWidth() / 320.0f,
                                      getHeight() / 240.0f);
+        if (!(scale > 0.0f) || !std::isfinite(scale)) return;
         const float offsetX = (getWidth() - 320.0f * scale) * 0.5f;
         const float offsetY = (getHeight() - 240.0f * scale) * 0.5f;
 
@@ -381,8 +385,10 @@ protected:
     bool onMouse(const MouseEvent& event) override
     {
         if (event.button != 1 || !event.press) return false;
+        if (getWidth() == 0 || getHeight() == 0) return false;
         const float scale = std::min(getWidth() / 320.0f,
                                      getHeight() / 240.0f);
+        if (!(scale > 0.0f) || !std::isfinite(scale)) return false;
         const float offsetX = (getWidth() - 320.0f * scale) * 0.5f;
         const float offsetY = (getHeight() - 240.0f * scale) * 0.5f;
         const float logicalX = (event.pos.getX() - offsetX) / scale;
@@ -1490,6 +1496,14 @@ private:
     void drawTextPixels(float offsetX, float offsetY, float scale,
                         float x, float y, const char* text, Rgb color)
     {
+        if (text == nullptr || text[0] == '\0' || !(scale > 0.0f) ||
+            !std::isfinite(scale)) return;
+
+        // Piggy's font is deliberately pixel-sharp. Edge antialiasing creates
+        // fringe geometry for every lit pixel and can hand the macOS OpenGL
+        // driver thousands of tiny triangle strips in a single fill. Coalesce
+        // adjacent pixels into horizontal runs and omit that fringe geometry.
+        nvgShapeAntiAlias(getContext(), 0);
         beginPath();
         fillColor(color.red, color.green, color.blue);
         float cursorX = x;
@@ -1498,25 +1512,45 @@ private:
              *character != 0; ++character, cursorX += 8.0f) {
             const unsigned char glyph = *character & 0x7F;
             for (int glyphY = 0; glyphY < 8; ++glyphY) {
-                for (int glyphX = 0; glyphX < 8; ++glyphX) {
-                    const std::size_t index =
-                        static_cast<std::size_t>(glyphY * 1024 +
-                                                 glyph * 8 + glyphX);
-                    if (kPiggyFont[index] == 0) continue;
-                    rect(offsetX + (cursorX + glyphX) * scale,
-                         offsetY + (y + glyphY) * scale,
-                         scale, scale);
+                int runStart = -1;
+                for (int glyphX = 0; glyphX <= 8; ++glyphX) {
+                    bool lit = false;
+                    if (glyphX < 8) {
+                        const std::size_t index =
+                            static_cast<std::size_t>(glyphY * 1024 +
+                                                     glyph * 8 + glyphX);
+                        lit = kPiggyFont[index] != 0;
+                    }
+                    if (lit && runStart < 0) {
+                        runStart = glyphX;
+                    } else if (!lit && runStart >= 0) {
+                        // The rectangle begins at runStart, not at the first
+                        // unlit pixel that terminates the run.
+                        const float right = offsetX +
+                            (cursorX + glyphX) * scale;
+                        const float width =
+                            static_cast<float>(glyphX - runStart) * scale;
+                        rect(right - width,
+                             offsetY + (y + glyphY) * scale,
+                             width, scale);
+                        runStart = -1;
+                    }
                 }
             }
         }
         fill();
         closePath();
+        nvgShapeAntiAlias(getContext(), 1);
     }
 
     void drawRect(float offsetX, float offsetY, float scale,
                   float x, float y, float width, float height,
                   Rgb color, float alpha)
     {
+        if (!(scale > 0.0f) || !(width > 0.0f) || !(height > 0.0f) ||
+            !std::isfinite(scale) || !std::isfinite(x) ||
+            !std::isfinite(y) || !std::isfinite(width) ||
+            !std::isfinite(height)) return;
         beginPath();
         fillColor(color.red / 255.0f, color.green / 255.0f,
                   color.blue / 255.0f, alpha);

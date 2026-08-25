@@ -1,5 +1,6 @@
 Unreleased — fork work
     Piggy VST3 and Ableton Extension
+        * Fixed a macOS OpenGL crash during sample-load repaints by bounding draw geometry and removing antialiased fringe paths from the pixel font
         * Added a Redux-style VST3 instrument built from this custom checkout
         * Added editable 16-slot phrase, chain, and three-lane table banks
         * Added standalone WAV loading and import of the first arranged Piggy lane as an editable part

@@ -1,6 +1,7 @@
 #include "core/WavSample.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -136,6 +137,23 @@ void testEmbeddedStateRoundTrip()
     CHECK(!piggy::audio::decodeBase64("ab=c", decoded));
 }
 
+void testExternalWavFixtureWhenProvided()
+{
+    const char* const path = std::getenv("PIGGY_TEST_WAV_PATH");
+    if (path == nullptr || path[0] == '\0') return;
+
+    const auto result = piggy::audio::loadWavFile(path);
+    CHECK(result);
+    if (!result) return;
+    CHECK(result.asset.frameCount > 0);
+    CHECK(result.asset.channelCount == 1 || result.asset.channelCount == 2);
+    CHECK(result.asset.sampleRate >= 1000.0);
+    CHECK(result.asset.interleaved.size() ==
+          static_cast<std::size_t>(result.asset.frameCount) *
+              result.asset.channelCount);
+    CHECK(!result.asset.sourceBytes.empty());
+}
+
 } // namespace
 
 int runWavSampleTests()
@@ -144,5 +162,6 @@ int runWavSampleTests()
     testFloatAndEightBitConversion();
     testRejectsMalformedAndUnsupportedFiles();
     testEmbeddedStateRoundTrip();
+    testExternalWavFixtureWhenProvided();
     return failures;
 }

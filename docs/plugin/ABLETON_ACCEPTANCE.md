@@ -9,6 +9,9 @@ projects and samples unchanged.
 - Confirm **Piggy** appears under VST3 instruments and opens its editor.
 - Load a WAV, enter notes in the phrase, and verify host-synced playback at
   multiple Live tempos.
+- Load both integer PCM and 32-bit float stereo WAVs, including a break with
+  silent waveform bins. Repeat file-picker open/cancel/load while the editor is
+  on Phrase and Slices pages; the editor must repaint without an OpenGL abort.
 - Edit both phrase command columns and all three table lanes. Exercise `PROB`,
   `HOP `, `RTRG`, `PLOF`, a filter command, and one time-based track effect.
 - Route Piggy's MIDI output to another Live instrument in MIDI and Hybrid
